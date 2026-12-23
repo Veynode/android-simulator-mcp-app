@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Android simulator</title>
+    <style>
+      /* style */
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav id="menus" aria-label="Device"></nav>
+      <div id="choices">
+        <button type="button" id="choice" aria-label="Device"></button>
+        <div id="zoom" role="group" aria-label="Zoom"></div>
+      </div>
+    </header>
+    <main>
+      <div id="room">
+        <div id="device" hidden>
+          <div id="body"></div>
+          <div id="screen">
+            <canvas role="img" tabindex="0"></canvas>
+            <textarea
+              aria-label="Keys for the device"
+              tabindex="-1"
+              autocapitalize="none"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            ></textarea>
+            <canvas id="drawing" hidden></canvas>
+            <div id="picked" hidden></div>
+          </div>
+        </div>
+        <span id="label" hidden></span>
+      </div>
+      <div id="words" role="status">
+        <p></p>
+        <button type="button" hidden></button>
+      </div>
+    </main>
+    <footer>
+      <div id="toast" role="status"></div>
+      <div id="tools" role="toolbar" aria-label="Tools"></div>
+    </footer>
+    <script type="module">
+      /* script */
+    </script>
+  </body>
+</html>

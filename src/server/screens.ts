@@ -1,0 +1,379 @@
+import {
+  type Deed,
+  type FromPage,
+  type Heard,
+  PORTS,
+  type Rotation,
+  type Said,
+  type ToPage,
+  type Touch,
+  UNIT,
+  type Watch,
+} from "../messages";
+import { changeAppearance } from "./agent";
+import { clipboard, setClipboard } from "./clipboard";
+import * as control from "./control";
+import { adb, devices, type Known, screenOf, shell, turnTo } from "./devices";
+import { elementsOf } from "./elements";
+import { Far } from "./far";
+import { newFile } from "./files";
+import { fromText } from "./from-page";
+import { profileOf } from "./packets";
+import { recordOn, type Recording } from "./recording";
+import { runForBytes } from "./run";
+import { Scrcpy } from "./scrcpy";
+import { sdk } from "./sdk";
+import { Typing } from "./typing";
+
+/** So long a page has to connect. */
+const TICKET_MS = 30_000;
+/** So many pictures are on their way to a page at most. */
+const AHEAD = 8;
+
+const END_TRIES = 3;
+const END_MS = 700;
+
+export type Shown = Pick<Known, "id" | "name" | "isReal"> & { serial: string };
+export type Watcher = {
+  shown: Shown;
+  gone: AbortController;
+  scrcpy?: Awaited<ReturnType<Start>>;
+  /** Of the video, which touches are counted in. */
+  size: { width: number; height: number };
+  /** Fingers that are down, and keys that are. */
+  fingers: Map<number, Touch>;
+  keys: Set<number>;
+  /** That the person had let the device turn by itself, before it was turned here. */
+  letTurn?: boolean;
+  recording?: Recording | undefined;
+  isBeginning?: boolean;
+  ahead: number;
+  /** It waits for the page. */
+  more?: (() => void) | undefined;
+  typing: Typing;
+};
+type Start = (serial: string, signal: AbortSignal) => Promise<Pick<Scrcpy, "packets" | "say" | "text" | "close">>;
+/** One that watches: on a connection of its own, or by way of its host. */
+export type Page = {
+  readonly data: Watcher;
+  send: (news: string) => unknown;
+  sendBinary: (unit: Uint8Array) => unknown;
+  close: (code?: number, why?: string) => void;
+};
+
+const watcherOf = (shown: Shown): Watcher => {
+  const data: Watcher = {
+    shown,
+    gone: new AbortController(),
+    size: { width: 1, height: 1 },
+    fingers: new Map(),
+    keys: new Set(),
+    ahead: 0,
+    typing: new Typing((message) => data.scrcpy?.say(message)),
+  };
+  return data;
+};
+
+/**
+ * Gives pages the screens of devices, and takes what they do there. One on this computer connects here itself, and
+ * brings a ticket that it was given through its host: any other page in a browser could connect here too. One that is
+ * somewhere else has its host carry everything.
+ */
+export class Screens {
+  readonly #tickets = new Map<string, Shown>();
+  readonly #pages = new Set<Page>();
+  readonly #far = new Map<string, Far>();
+  readonly #start: Start;
+  #server: Bun.Server<Watcher> | undefined;
+
+  constructor(start: Start = (serial, signal) => Scrcpy.start(serial, { signal })) {
+    this.#start = start;
+  }
+
+  /** Where one page can watch this device. */
+  ticket(shown: Shown): Watch {
+    const { port } = (this.#server ??= this.#listen());
+    const ticket = crypto.randomUUID() + crypto.randomUUID();
+    this.#tickets.set(ticket, shown);
+    setTimeout(() => this.#tickets.delete(ticket), TICKET_MS).unref();
+    return { address: `ws://127.0.0.1:${port}/${ticket}`, ticket };
+  }
+
+  /** What is new for a page that is somewhere else. With its first question it begins to watch. */
+  hear(ticket: string, seen: number): Promise<Heard> {
+    const page = this.#far.get(ticket) ?? this.#welcome(ticket);
+    if (seen > 0) void hear(page, { seen });
+    return page.next();
+  }
+
+  async say({ ticket, drawing, ...said }: Said): Promise<void> {
+    const page = this.#of(ticket);
+    page.say(said);
+    if (drawing !== undefined) await attempt(page, () => keepDrawing(page, Buffer.from(drawing, "base64")));
+  }
+
+  leave(ticket: string): void {
+    const page = this.#far.get(ticket);
+    if (!page) return;
+    this.#far.delete(ticket);
+    page.leave();
+    void this.#leave(page);
+  }
+
+  #of(ticket: string): Far {
+    const page = this.#far.get(ticket);
+    if (!page) throw new Error("This page has left the device");
+    return page;
+  }
+
+  #welcome(ticket: string): Far {
+    const shown = this.#tickets.get(ticket);
+    this.#tickets.delete(ticket);
+    if (!shown) return this.#of(ticket);
+    const page: Far = new Far(
+      watcherOf(shown),
+      (said) => hear(page, said),
+      () => this.leave(ticket),
+    );
+    this.#far.set(ticket, page);
+    void this.#show(page);
+    return page;
+  }
+
+  /** Lifts what is down, and ends what was begun for the pages. */
+  async close(): Promise<void> {
+    await Promise.all([...this.#pages].map((page) => this.#leave(page)));
+    await this.#server?.stop(true);
+  }
+
+  #listen(): Bun.Server<Watcher> {
+    for (const port of PORTS)
+      try {
+        return Bun.serve<Watcher>({
+          hostname: "127.0.0.1",
+          port,
+          fetch: (request, server) => {
+            const ticket = new URL(request.url).pathname.slice(1);
+            const shown = this.#tickets.get(ticket);
+            this.#tickets.delete(ticket);
+            if (shown && server.upgrade(request, { data: watcherOf(shown) })) return undefined;
+            return new Response("Not found", { status: 404 });
+          },
+          websocket: {
+            open: (page) => void this.#show(page),
+            message: (page, message) => {
+              if (typeof message === "string") {
+                const said = fromText(message);
+                if (said) void hear(page, said);
+              } else void attempt(page, () => keepDrawing(page, message));
+            },
+            close: (page) => void this.#leave(page),
+          },
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code !== "EADDRINUSE") throw error;
+      }
+    throw new Error("Too many programs show Android devices already");
+  }
+
+  async #leave(page: Page): Promise<void> {
+    if (!this.#pages.delete(page)) return;
+    const { data } = page;
+    const { scrcpy, shown } = data;
+    // Nobody is there to lift them, or to stop the recording.
+    for (const finger of data.fingers.values()) touch(data, { ...finger, touch: "up" });
+    for (const code of data.keys) scrcpy?.say(control.key("up", code));
+    const last: Promise<unknown>[] = [];
+    if (data.recording) last.push(stopRecording(page));
+    if (data.letTurn && shown.isReal) last.push(shell(shown.serial, "settings put system accelerometer_rotation 1"));
+    await Promise.allSettled(last);
+    data.gone.abort();
+    data.more?.();
+    scrcpy?.close();
+  }
+
+  async #show(page: Page): Promise<void> {
+    this.#pages.add(page);
+    const { data } = page;
+    const { serial } = data.shown;
+    const { signal } = data.gone;
+    // The video takes seconds to begin. Until then there is one picture, of more than a megabyte: only on this computer.
+    let hasVideo = false;
+    if (!(page instanceof Far))
+      void screenshot(serial).then(
+        (png) => !hasVideo && !signal.aborted && page.sendBinary(Buffer.concat([Buffer.of(UNIT.still), png])),
+        () => {},
+      );
+    void tellScreen(page);
+    try {
+      const scrcpy = await this.#start(serial, signal);
+      if (signal.aborted) return scrcpy.close();
+      data.scrcpy = scrcpy;
+      let config: Uint8Array = new Uint8Array();
+      for await (const packet of scrcpy.packets()) {
+        if ("size" in packet) {
+          data.size = packet.size;
+          // It begins anew, so nothing of before is waited for.
+          void tellScreen(page);
+        } else if ("config" in packet) {
+          ({ config } = packet);
+          page.sendBinary(Buffer.concat([Buffer.of(UNIT.description), profileOf(config)]));
+        } else {
+          hasVideo = true;
+          const { picture, isKey } = packet;
+          // A picture that others are made from comes with what the decoder has to know.
+          page.sendBinary(
+            isKey
+              ? Buffer.concat([Buffer.of(UNIT.key), config, picture])
+              : Buffer.concat([Buffer.of(UNIT.delta), picture]),
+          );
+          if (++data.ahead >= AHEAD) await new Promise<void>((go) => (data.more = go));
+        }
+        signal.throwIfAborted();
+      }
+      throw new Error("The video has ended");
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      const why = Buffer.from(data.scrcpy ? await endOf(data.shown) : messageOf(error));
+      // There is no room for more than 123 bytes, and a letter that is cut becomes three.
+      page.close(1011, why.subarray(0, 120).toString());
+    }
+  }
+}
+
+/** Why the screen of one that was shown has ended. */
+async function endOf({ id, isReal }: Shown): Promise<string> {
+  // When adb itself had ended, it knows of no device for a moment.
+  for (let i = 0; i < END_TRIES; i++) {
+    if (i > 0) await Bun.sleep(END_MS);
+    const all = await devices().catch(() => []);
+    if (all.some((one) => one.id === id && one.running)) return "The connection to the device broke off";
+  }
+  return isReal ? "The device is not connected any more" : "The emulator was shut down";
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function tell(page: Page, news: ToPage): void {
+  if (!page.data.gone.signal.aborted) page.send(JSON.stringify(news));
+}
+
+async function tellScreen(page: Page): Promise<void> {
+  // Without it the page takes the device for one of the usual size.
+  const screen = await screenOf(page.data.shown.serial).catch(() => undefined);
+  if (screen) tell(page, { screen });
+}
+
+/** What the person asked for: they hear when it does not work. */
+async function attempt(page: Page, work: () => Promise<unknown>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    tell(page, { failed: messageOf(error) });
+  }
+}
+
+/** Answers when what comes next may be done. */
+function hear(page: Page, said: FromPage): Promise<unknown> | void {
+  const { data } = page;
+  const { scrcpy, keys } = data;
+  if ("seen" in said) {
+    data.ahead = Math.max(0, data.ahead - said.seen);
+    if (data.ahead < AHEAD) {
+      data.more?.();
+      data.more = undefined;
+    }
+  } else if ("touch" in said) touch(data, said);
+  else if ("scroll" in said) {
+    const { x, y, across, down } = said.scroll;
+    scrcpy?.say(control.scroll({ x, y }, across, down, data.size));
+  } else if ("key" in said) {
+    if (said.key === "down") keys.add(said.code);
+    else keys.delete(said.code);
+    return data.typing.press([control.key(said.key, said.code, said.held)]);
+  } else if ("text" in said) return attempt(page, () => data.typing.write(said.text));
+  else if ("turn" in said) void attempt(page, () => turn(page, said.turn));
+  else void attempt(page, () => deeds[said.do](page));
+}
+
+function touch(watcher: Watcher, said: Touch): void {
+  watcher.scrcpy?.say(control.touch(said.touch, said.finger, said, watcher.size));
+  if (said.touch === "up") watcher.fingers.delete(said.finger);
+  else watcher.fingers.set(said.finger, said);
+}
+
+const screenshot = (serial: string) => runForBytes([sdk().adb, "-s", serial, "exec-out", "screencap", "-p"]);
+
+async function turn(page: Page, to: Rotation): Promise<void> {
+  const { data } = page;
+  const { serial } = data.shown;
+  data.letTurn ??= (await shell(serial, "settings get system accelerometer_rotation")).trim() === "1";
+  const hasTurned = await turnTo(serial, to);
+  await tellScreen(page);
+  if (!hasTurned) tell(page, { failed: "What is open does not turn" });
+}
+
+const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
+  notifications: async ({ data }) => data.scrcpy?.say(control.notifications),
+  appearance: ({ data }) => changeAppearance(data.shown.serial),
+  copy: async ({ data }) => {
+    const text = data.scrcpy?.text();
+    data.scrcpy?.say(control.copy);
+    if (text) await setClipboard(await text);
+  },
+  paste: async ({ data }) => {
+    const text = await clipboard();
+    if (text) data.scrcpy?.say(control.paste(text));
+  },
+  screenshot: async (page) => {
+    const { serial, name } = page.data.shown;
+    const path = newFile("screenshot", name);
+    await Bun.write(path, await screenshot(serial));
+    tell(page, { saved: "screenshot", path });
+  },
+  record: async (page) => {
+    const { data } = page;
+    if (data.recording) return;
+    // Two could begin at once else, and one of them would never end.
+    if (data.isBeginning) return;
+    data.isBeginning = true;
+    try {
+      data.recording = await recordOn(data.shown.serial);
+    } finally {
+      data.isBeginning = false;
+    }
+    // The page has gone meanwhile.
+    if (data.gone.signal.aborted) return stopRecording(page);
+    tell(page, { recording: true });
+    // Older devices stop after three minutes.
+    void data.recording.ended.then(() => attempt(page, () => stopRecording(page)));
+  },
+  "stop-recording": stopRecording,
+  elements: async (page) => {
+    const { elements, app } = await elementsOf(page.data.shown.serial);
+    tell(page, { elements, app });
+  },
+  "shut-down": async ({ data }) => {
+    if (!data.shown.isReal) await adb(data.shown.serial, "emu", "kill");
+  },
+};
+
+async function stopRecording(page: Page): Promise<void> {
+  const { recording, shown } = page.data;
+  if (!recording) return;
+  page.data.recording = undefined;
+  tell(page, { recording: false });
+  const path = newFile("recording", shown.name);
+  await recording.save(path);
+  tell(page, { saved: "recording", path });
+}
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+
+async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
+  if (!Buffer.from(png.subarray(0, 4)).equals(PNG)) throw new Error("The drawing is no picture");
+  const path = newFile("drawing", page.data.shown.name);
+  await Bun.write(path, png);
+  tell(page, { saved: "drawing", path });
+}
