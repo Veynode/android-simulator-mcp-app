@@ -66,7 +66,7 @@ export type Page = {
   close: (code?: number, why?: string) => void;
 };
 
-const watcherOf = (shown: Shown): Watcher => {
+const watcherOf = (shown: Shown, typesOn: typeof onDevice): Watcher => {
   const data: Watcher = {
     shown,
     gone: new AbortController(),
@@ -74,7 +74,7 @@ const watcherOf = (shown: Shown): Watcher => {
     fingers: new Map(),
     keys: new Set(),
     ahead: 0,
-    typing: new Typing((message) => data.scrcpy?.say(message), onDevice(shown.serial)),
+    typing: new Typing((message) => data.scrcpy?.say(message), typesOn(shown.serial)),
   };
   return data;
 };
@@ -89,10 +89,12 @@ export class Screens {
   readonly #pages = new Set<Page>();
   readonly #far = new Map<string, Far>();
   readonly #start: Start;
+  readonly #typesOn: typeof onDevice;
   #door: Promise<Door> | undefined;
 
-  constructor(start: Start = (serial, signal) => Scrcpy.start(serial, { signal })) {
+  constructor(start: Start = (serial, signal) => Scrcpy.start(serial, { signal }), typesOn = onDevice) {
     this.#start = start;
+    this.#typesOn = typesOn;
   }
 
   /** Where one page can watch this device. */
@@ -135,7 +137,7 @@ export class Screens {
     const shown = this.#take(ticket);
     if (!shown) return this.#of(ticket);
     const page: Far = new Far(
-      watcherOf(shown),
+      watcherOf(shown, this.#typesOn),
       (said) => hear(page, said),
       () => this.leave(ticket),
     );
@@ -169,7 +171,7 @@ export class Screens {
 
   #enter(shown: Shown, socket: WebSocket): void {
     const page: Page = {
-      data: watcherOf(shown),
+      data: watcherOf(shown, this.#typesOn),
       send: (news) => socket.send(news),
       sendBinary: (unit) => socket.send(unit),
       close: (code, why) => socket.close(code, why),

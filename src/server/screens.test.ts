@@ -24,20 +24,22 @@ function setup() {
     for (let i = 0; i < PICTURES; i++) yield { picture: Uint8Array.of(i), isKey: i === 0 };
     await ended.promise;
   }
-  const screens = new Screens(() =>
-    Promise.resolve({
-      packets,
-      say: (message) => {
-        told.push([...message]);
-        heard();
-      },
-      text: () => Promise.resolve(""),
-      close: () => {
-        hasEnded = true;
-        ended.resolve();
-        heard();
-      },
-    }),
+  const screens = new Screens(
+    () =>
+      Promise.resolve({
+        packets,
+        say: (message) => {
+          told.push([...message]);
+          heard();
+        },
+        text: () => Promise.resolve(""),
+        close: () => {
+          hasEnded = true;
+          ended.resolve();
+          heard();
+        },
+      }),
+    () => ({ leavesLetters: () => Promise.resolve(true), untilRead: () => Promise.resolve() }),
   );
   closing.push(() => screens.close());
   return {
