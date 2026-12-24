@@ -382,18 +382,19 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
         page.sendBinary(Buffer.concat([Buffer.of(UNIT.sound), piece]));
       }
     }),
-  "no-sound": async ({ data }) => data.sound?.abort(),
+  "no-sound": async ({ data }) => stopLasting(data, "sound"),
   microphone: (page) =>
     lasting(page, "microphone", async (signal, begun) => {
       const microphone = await Microphone.open(page.data.shown.serial);
-      page.data.speak = (sound) => microphone.say(sound);
+      const speak = (sound: string) => microphone.say(sound);
+      if (!signal.aborted) page.data.speak = speak;
       const stopped = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
       begun();
       if (!signal.aborted) await Promise.race([stopped, microphone.ended]);
-      page.data.speak = undefined;
+      if (page.data.speak === speak) page.data.speak = undefined;
       microphone.close();
     }),
-  "no-microphone": async ({ data }) => data.microphone?.abort(),
+  "no-microphone": async ({ data }) => stopLasting(data, "microphone"),
   // When the page leaves, scrcpy turns it on again: nobody finds the device dark and unlocked.
   "screen-off": async ({ data }) => data.scrcpy?.say(control.ownScreen(false)),
   "screen-on": async ({ data }) => data.scrcpy?.say(control.ownScreen(true)),
@@ -415,13 +416,21 @@ async function lasting(
   let hasBegun = false;
   try {
     await work(AbortSignal.any([stop.signal, data.gone.signal]), () => {
-      if (!hasBegun) say(true);
+      if (!hasBegun && data[name] === stop) say(true);
       hasBegun = true;
     });
   } finally {
-    data[name] = undefined;
-    say(false);
+    // Else it was stopped, and may have been begun anew.
+    if (data[name] === stop) {
+      data[name] = undefined;
+      say(false);
+    }
   }
+}
+
+function stopLasting(data: Watcher, name: "sound" | "microphone"): void {
+  data[name]?.abort();
+  data[name] = undefined;
 }
 
 async function stopRecording(page: Page): Promise<void> {
