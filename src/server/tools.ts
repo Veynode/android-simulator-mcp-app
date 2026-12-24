@@ -4,11 +4,17 @@ import { z } from "zod";
 import { type Devices, PORTS, type Said, type Started } from "../messages";
 import { type Agent, STEP } from "./agent";
 import { devices, type Known, pick, start } from "./devices";
+import logo from "./logo.svg" with { type: "text" };
 import type { Screens } from "./screens";
 import { sdk } from "./sdk";
 
 const PAGE = "ui://android-simulator/page";
 const HTML = "text/html;profile=mcp-app";
+const LOGO = {
+  src: `data:image/svg+xml;base64,${Buffer.from(logo).toString("base64")}`,
+  mimeType: "image/svg+xml",
+  sizes: ["any"],
+};
 
 const forPage = { ui: { visibility: ["app"] } };
 const device = z.string().optional().describe("Name or serial. Without it: the one in use");
@@ -31,7 +37,12 @@ function running(one: Known): Known & { serial: string } {
 type Parts = { screens: Screens; agent: Agent; page: () => Promise<string> };
 
 export function androidServer({ screens, agent, page }: Parts): McpServer {
-  const server = new McpServer({ name: "android-simulator", title: "Android simulator", version: "0.0.0" });
+  const server = new McpServer({
+    name: "android-simulator",
+    title: "Android simulator",
+    version: "0.0.0",
+    icons: [LOGO],
+  });
 
   server.registerResource("Android simulator", PAGE, { mimeType: HTML }, async () => ({
     contents: [

@@ -42,6 +42,8 @@ The WebSocket takes a page only with a ticket that it got through its host, and 
 
 `vendor/scrcpy-server-v5.0.1` is the server of [scrcpy](https://github.com/Genymobile/scrcpy), as released, under the Apache License 2.0 in `vendor/scrcpy-LICENSE`. It runs on the device while a page or an agent uses it, and leaves nothing there. `device/look.jar` is our own, built from `Look.java` beside it with `bun run build:device`, and reads what is on the screen.
 
+The robot in `src/server/logo.svg` is reproduced from work created and shared by Google, and used according to the terms of the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
+
 **On a phone**, or on another computer, the page cannot reach that address. The host then carries the same video and touches, with two tools that no agent sees: the page always has a few calls of `hear` open for what is new, and tells with `say` what the person does. Touches come in bundles that way, so `pace.ts` does them with the pauses they were made in. Two fingers are two fingers there, and **Type** brings up the phone's keyboard. Screenshots and recordings are saved on the computer, whose clipboard copy and paste use too.
 
 What a page says is checked before any of it reaches the device (`from-page.ts`), and what apps show is quoted in the tree, so that no text of theirs can hide something or add a line. It is still text of theirs: an agent should not take it for instructions.
