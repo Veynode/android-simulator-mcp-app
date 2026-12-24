@@ -1,6 +1,6 @@
 # Android simulator
 
-[![Check](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Check](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml) [![npm](https://img.shields.io/npm/v/@veynode/android-simulator-mcp-app)](https://www.npmjs.com/package/@veynode/android-simulator-mcp-app) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an Android emulator, or a phone on a cable, beside a chat. See it, touch it, type into it, and point out to the agent what you mean. The agent can use it too: it reads the screen, taps, types and opens your app by itself.
 
@@ -10,8 +10,6 @@ An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that show
 </picture>
 
 ## Install
-
-> It is not on npm yet, so what is below does not work before the first release. Until then: clone this repository, run `bun install` in it with [Bun](https://bun.sh), and add `bun /path/to/android-simulator-mcp-app/src/main.ts` as the command.
 
 It needs [Node.js](https://nodejs.org) 22 or newer, and Android's SDK with `platform-tools` and, for emulators, `emulator` and a device made in Android Studio or with `avdmanager`. The SDK is found where Android Studio or Homebrew puts it, or through `ANDROID_HOME`.
 
