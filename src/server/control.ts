@@ -78,5 +78,8 @@ export function paste(words: string): Buffer {
 
 export const notifications = Buffer.from([5]);
 
+/** The device's own screen. While it is off the device is still awake, and the video goes on. */
+export const ownScreen = (isOn: boolean): Buffer => Buffer.from([10, isOn ? 1 : 0]);
+
 /** Copies what is chosen on the device. It answers with the text. */
 export const copy = Buffer.from([8, 1]);

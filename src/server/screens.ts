@@ -23,7 +23,7 @@ import { recordOn, type Recording } from "./recording";
 import { runForBytes } from "./run";
 import { Scrcpy } from "./scrcpy";
 import { sdk } from "./sdk";
-import { Typing } from "./typing";
+import { onDevice, Typing } from "./typing";
 
 /** So long a page has to connect. */
 const TICKET_MS = 30_000;
@@ -69,7 +69,7 @@ const watcherOf = (shown: Shown): Watcher => {
     fingers: new Map(),
     keys: new Set(),
     ahead: 0,
-    typing: new Typing((message) => data.scrcpy?.say(message)),
+    typing: new Typing((message) => data.scrcpy?.say(message), onDevice(shown.serial)),
   };
   return data;
 };
@@ -274,8 +274,14 @@ async function attempt(page: Page, work: () => Promise<unknown>): Promise<void> 
   }
 }
 
-/** Answers when what comes next may be done. */
+/** Answers when what comes next may be done. What is typed keeps its order by itself, and all else waits for it. */
 function hear(page: Page, said: FromPage): Promise<unknown> | void {
+  const { typing, gone } = page.data;
+  if (!typing.busy || "seen" in said || "text" in said || "key" in said) return act(page, said);
+  return typing.busy.then(() => gone.signal.aborted || act(page, said));
+}
+
+function act(page: Page, said: FromPage): void {
   const { data } = page;
   const { scrcpy, keys } = data;
   if ("seen" in said) {
@@ -291,8 +297,8 @@ function hear(page: Page, said: FromPage): Promise<unknown> | void {
   } else if ("key" in said) {
     if (said.key === "down") keys.add(said.code);
     else keys.delete(said.code);
-    return data.typing.press([control.key(said.key, said.code, said.held)]);
-  } else if ("text" in said) return attempt(page, () => data.typing.write(said.text));
+    void data.typing.press([control.key(said.key, said.code, said.held)]);
+  } else if ("text" in said) void attempt(page, () => data.typing.write(said.text));
   else if ("turn" in said) void attempt(page, () => turn(page, said.turn));
   else void attempt(page, () => deeds[said.do](page));
 }
@@ -354,6 +360,9 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     const { elements, app } = await elementsOf(page.data.shown.serial);
     tell(page, { elements, app });
   },
+  // When the page leaves, scrcpy turns it on again: nobody finds the device dark and unlocked.
+  "screen-off": async ({ data }) => data.scrcpy?.say(control.ownScreen(false)),
+  "screen-on": async ({ data }) => data.scrcpy?.say(control.ownScreen(true)),
   "shut-down": async ({ data }) => {
     if (!data.shown.isReal) await adb(data.shown.serial, "emu", "kill");
   },

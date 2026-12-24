@@ -256,7 +256,14 @@ const menus: Record<string, () => Item[]> = {
     "line",
     row("Take a screenshot", () => act("screenshot")),
     row(recording ? "Stop recording" : "Record the screen", record),
-    ...(chosen?.isReal ? [] : ["line" as const, row("Shut down", () => act("shut-down"))]),
+    "line",
+    ...(chosen?.isReal
+      ? [
+          // Its own button turns it on too, which nobody hears of here: so there is a row for each, and no mark.
+          row("Turn its own screen off", () => act("screen-off")),
+          row("Turn its own screen on", () => act("screen-on")),
+        ]
+      : [row("Shut down", () => act("shut-down"))]),
   ],
   View: () => [
     row("Zoom in", () => device.set("in")),

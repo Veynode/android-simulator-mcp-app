@@ -47,6 +47,8 @@ export type Deed =
   | "record"
   | "stop-recording"
   | "elements"
+  | "screen-off"
+  | "screen-on"
   | "shut-down";
 
 /** `x` and `y`: from 0 to 1, of the picture. Android turns it itself, so it is always as it is seen. */

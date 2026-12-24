@@ -10,7 +10,7 @@ import { elementsOf } from "./elements";
 import { runForBytes, TimeoutError } from "./run";
 import { Scrcpy } from "./scrcpy";
 import { sdk } from "./sdk";
-import { Typing } from "./typing";
+import { onDevice, Typing } from "./typing";
 
 const FRAME_MS = 16;
 const SWIPE_S = 0.3;
@@ -160,7 +160,7 @@ export class Agent {
       const hand = started.then((way) => ({
         say: (message: Buffer) => way.say(message),
         close: () => way.close(),
-        typing: new Typing((message) => way.say(message)),
+        typing: new Typing((message) => way.say(message), onDevice(serial)),
       }));
       const mine: { hand: Promise<Hand>; idle?: Timer } = { hand };
       const forget = () => this.#hands.get(serial) === mine && this.#hands.delete(serial);

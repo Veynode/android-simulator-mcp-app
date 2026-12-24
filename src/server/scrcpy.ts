@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 
+import { Awake } from "./awake";
 import { adb } from "./devices";
 import { type Packet, Packets } from "./packets";
 import { sdk } from "./sdk";
@@ -15,6 +16,8 @@ const TRIES = 200;
 const TRY_MS = 50;
 const COPY_MS = 1500;
 
+const awake = new Awake();
+
 type Options = { signal?: AbortSignal; hasVideo?: boolean };
 
 /** scrcpy's server on a device: its screen, and the way for touches and keys. */
@@ -24,8 +27,10 @@ export class Scrcpy {
   readonly #child: Bun.Subprocess;
   #heard = Buffer.alloc(0);
   #onText: ((text: string) => void) | undefined;
+  readonly #letSleep: (() => void) | undefined;
 
-  private constructor(video: Socket | undefined, control: Socket, child: Bun.Subprocess) {
+  private constructor(serial: string, video: Socket | undefined, control: Socket, child: Bun.Subprocess) {
+    if (video) this.#letSleep = awake.hold(serial);
     this.#video = video;
     this.#control = control;
     this.#child = child;
@@ -34,7 +39,10 @@ export class Scrcpy {
     control.on("data", (data: Buffer) => this.#hear(data));
   }
 
-  /** Without the video there is only the way for touches and keys, which are counted in the screen's pixels then. */
+  /**
+   * Without the video there is only the way for touches and keys, which are counted in the screen's pixels then. With it
+   * a device that is on a cable or a charger does not fall asleep.
+   */
   static async start(serial: string, { signal, hasVideo = true }: Options = {}): Promise<Scrcpy> {
     const name = randomInt(0x7fffffff).toString(16).padStart(8, "0");
     const file = `/data/local/tmp/android-simulator-${name}.jar`;
@@ -65,8 +73,8 @@ export class Scrcpy {
     const said = new Response(child.stdout).text();
     try {
       const socket = await first(port, child, signal);
-      if (!hasVideo) return new Scrcpy(undefined, socket, child);
-      return new Scrcpy(socket, connect(port, "127.0.0.1"), child);
+      if (!hasVideo) return new Scrcpy(serial, undefined, socket, child);
+      return new Scrcpy(serial, socket, connect(port, "127.0.0.1"), child);
     } catch (error) {
       const ended = child.exitCode !== null;
       child.kill();
@@ -107,6 +115,7 @@ export class Scrcpy {
   }
 
   close(): void {
+    this.#letSleep?.();
     this.#video?.destroy();
     this.#control.destroy();
     // It ends by itself then, and puts back what it has changed on the device.

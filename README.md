@@ -19,6 +19,7 @@ bun /path/to/android-simulator-mcp-app/src/main.ts
 - **Device**: every emulator of the SDK, and every device that adb is connected to. An emulator that is off is started when you choose it, without a window of its own.
 - **Touch**: tap, swipe and scroll on the screen, and type once it has the focus. Drag with ⌥ (Alt) held for two fingers, right-click to go back.
 - **Edit** and **Device** menus: undo, copy and paste with the computer's clipboard, notifications, rotate, light or dark, shut down.
+- **A real device's own screen** can be turned off and on in the **Device** menu, while you go on using it here. It is dark then, not locked: its button turns the screen on, for anybody. When you leave, or the connection breaks off, the screen comes on again. While you watch a device that is on a cable or a charger it does not fall asleep; one without does after its usual time, if nobody touches it.
 - **Screenshot and recording**: saved on the desktop, or in the folder that `SIMULATOR_FILES` names.
 - **Pointer**: choose a button or a text on the screen, and the agent is told which one it is.
 - **Pencil**: draw on the screen, and the agent is told where the picture is.
@@ -33,7 +34,7 @@ page (sandboxed frame) ── MCP, through the host ──▶ server ──▶ a
 ```
 
 - `src/main.ts` builds the page into one HTML text and serves MCP over stdio.
-- `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what an agent does, `screens.ts` the WebSocket, `scrcpy.ts` starts scrcpy's server on the device, `packets.ts` and `control.ts` speak its protocol, `elements.ts` reads what is on the screen.
+- `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what an agent does, `screens.ts` the WebSocket, `scrcpy.ts` starts scrcpy's server on the device, `awake.ts` keeps it from falling asleep, `typing.ts` and `keyboard.ts` write on it, `packets.ts` and `control.ts` speak its protocol, `elements.ts` reads what is on the screen.
 - `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `input.ts` touches and keys, `marks.ts` choosing and drawing.
 - `src/messages.ts`: what the two say to each other.
 
@@ -49,10 +50,12 @@ What a page says is checked before any of it reaches the device (`from-page.ts`)
 
 - By way of the host the screen needs a good connection while much of it moves: about 11 Mbit a second for a list that scrolls without end, next to nothing while it rests. On a slow one there are fewer pictures.
 - An emulator makes the video without help of the graphics card. On a busy computer it is less smooth.
-- Text that needs an input method, such as Chinese, cannot be typed on a computer's keyboard: paste it. A phone's keyboard writes it, by way of the device's clipboard.
+- Text that needs an input method, such as Chinese, cannot be typed on a computer's keyboard: paste it. A phone's keyboard writes it.
+- What a phone's keyboard or an agent writes is pasted when it is not plain English, or when the device's own keyboard is not an English one, as a Chinese one would take the letters for Pinyin. It then takes the place of what was in the device's clipboard.
 - No sound.
+- Whether a device's own screen can be turned off depends on the device, and nothing tells here when it stays on. A Pixel 6 and an emulator do it.
 - The tree has what apps tell accessibility: a game or a drawn canvas may tell nothing. A picture helps then.
-- Tried on a Mac with Apple silicon and an emulator with Android 16. Not yet tried: real devices, Windows and Linux, and the page on a real phone (only in a page as small as one, on a connection made slower).
+- Tried on a Mac with Apple silicon, with an emulator with Android 16 and a Pixel 6 with Android 17. Not yet tried: other real devices, Windows and Linux, and the page on a real phone (only in a page as small as one, on a connection made slower).
 
 ## Development
 

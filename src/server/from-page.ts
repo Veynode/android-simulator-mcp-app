@@ -21,6 +21,8 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
       "record",
       "stop-recording",
       "elements",
+      "screen-off",
+      "screen-on",
       "shut-down",
     ]),
   }),

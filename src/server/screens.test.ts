@@ -127,10 +127,16 @@ test("a page that cannot connect here gets the same by way of its host", async (
   expect(units).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3]);
   await take(17, 8);
   // Letters that no key writes are pasted, and what comes after them waits for that.
-  const said: FromPage[] = [{ touch: "down", finger: 0, x: 0.5, y: 0.5 }, { text: "\u4f60" }, { text: "\b" }];
+  const finger = { finger: 0, x: 0.5, y: 0.5 };
+  const said: FromPage[] = [
+    { touch: "down", ...finger },
+    { text: "\u4f60" },
+    { text: "\n" },
+    { touch: "move", ...finger },
+  ];
   await screens.say({ ticket, number: 1, said: said.map((one) => ({ at: 0, said: one })) });
-  await until(() => told.length === 4);
-  expect(told.map(([type]) => type)).toEqual([2, 9, 0, 0]);
+  await until(() => told.length === 5);
+  expect(told.map(([type]) => type)).toEqual([2, 9, 0, 0, 2]);
   screens.leave(ticket);
   await until(hasEnded);
   expect(told.at(-1)!.slice(0, 2)).toEqual([2, 1]);
