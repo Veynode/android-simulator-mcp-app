@@ -15,7 +15,7 @@ It needs [Node.js](https://nodejs.org) 22 or newer, and Android's SDK with `plat
 
 [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=android-simulator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkB2ZXlub2RlL2FuZHJvaWQtc2ltdWxhdG9yLW1jcC1hcHBAbGF0ZXN0Il19) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF)](https://insiders.vscode.dev/redirect/mcp/install?name=android-simulator&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40veynode%2Fandroid-simulator-mcp-app%40latest%22%5D%7D)
 
-**[Veynode](https://github.com/Veynode/next)**: Settings, MCP servers, +, and this as the command:
+**[Veynode](https://github.com/Veynode/veynode)**: Settings, MCP servers, +, and this as the command:
 
 ```text
 npx -y @veynode/android-simulator-mcp-app@latest
