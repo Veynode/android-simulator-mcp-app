@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { shell } from "./devices";
 
 /** An app that has not read the clipboard by then may not do it at all, or its device does not tell. */
@@ -28,7 +30,7 @@ export async function untilRead(serial: string, at: number): Promise<void> {
       'cmd appops get $(dumpsys window displays | grep -oE "mCurrentFocus=Window[^/]+" | tail -1 | grep -oE "[^ ]+$") READ_CLIPBOARD; true',
     );
     if (agoIn(said) < performance.now() - at) return;
-    await Bun.sleep(LOOK_MS);
+    await sleep(LOOK_MS);
   }
 }
 

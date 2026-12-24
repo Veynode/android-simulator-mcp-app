@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import * as control from "./control";
 import * as keyboard from "./keyboard";
 
@@ -37,11 +39,7 @@ export class Typing {
   #next: { text: string; done: Promise<void> } | undefined;
   #known: { leaves: Promise<boolean>; at: number } | undefined;
 
-  constructor(
-    say: (message: Buffer) => void,
-    device: Device,
-    clock: Clock = { now: () => performance.now(), sleep: Bun.sleep },
-  ) {
+  constructor(say: (message: Buffer) => void, device: Device, clock: Clock = { now: () => performance.now(), sleep }) {
     this.#say = say;
     this.#device = device;
     this.#clock = clock;

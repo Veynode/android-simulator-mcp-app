@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-const EXE = process.platform === "win32" ? ".exe" : "";
+import { EXE, which } from "./run";
 
 /** Where Android Studio and Homebrew put the SDK. */
 const USUAL = [
@@ -18,11 +18,11 @@ export type Sdk = { adb: string; emulator: string | undefined };
 /** Android's programs. Asked each time: the person may install them while this runs. */
 export function sdk(): Sdk {
   const { ANDROID_HOME, ANDROID_SDK_ROOT } = process.env;
-  const inPath = Bun.which("adb");
+  const inPath = which("adb");
   const roots = [ANDROID_HOME, ANDROID_SDK_ROOT, ...USUAL, inPath ? dirname(dirname(realpathSync(inPath))) : ""];
   const find = (path: string) =>
     roots.flatMap((root) => (root ? [join(root, path + EXE)] : [])).find((file) => existsSync(file));
   const adb = inPath ?? find("platform-tools/adb");
   if (!adb) throw new Error("There is no Android SDK on this computer. Android Studio installs it.");
-  return { adb, emulator: find("emulator/emulator") ?? Bun.which("emulator") ?? undefined };
+  return { adb, emulator: find("emulator/emulator") ?? which("emulator") };
 }

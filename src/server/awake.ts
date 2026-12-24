@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+
+import { ended } from "./run";
 import { sdk } from "./sdk";
 
 /** A page that comes again by itself has done so by then. */
@@ -15,13 +18,9 @@ const KEEP = `trap '' HUP; was=$(settings get ${SETTING}); [ "$was" = ${ALWAYS} 
 type Kept = { end: () => void; ended: Promise<unknown> };
 
 function keepOn(serial: string): Kept {
-  const child = Bun.spawn([sdk().adb, "-s", serial, "shell", KEEP], {
-    stdin: "pipe",
-    stdout: "ignore",
-    stderr: "ignore",
-  });
-  child.unref();
-  return { end: () => void child.stdin.end(), ended: child.exited };
+  const child = spawn(sdk().adb, ["-s", serial, "shell", KEEP], { stdio: ["pipe", "ignore", "ignore"] });
+  child.stdin.on("error", () => {});
+  return { end: () => void child.stdin.end(), ended: ended(child) };
 }
 
 /**

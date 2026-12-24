@@ -1,6 +1,8 @@
+import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Device, Rotation, Screen } from "../messages";
 import { run } from "./run";
@@ -130,7 +132,7 @@ export async function start(id: string): Promise<boolean> {
       starting.delete(id);
       throw new Error(why || "The emulator takes too long to start");
     }
-    await Bun.sleep(LOOK_MS);
+    await sleep(LOOK_MS);
   }
   return false;
 }
@@ -143,13 +145,8 @@ function launch(avd: string): () => string {
   const out = openSync(log, "w");
   // Without a window it would leave the graphics card alone, and draw a few pictures a second.
   const hasCard = process.platform !== "linux" || (process.env.DISPLAY ?? process.env.WAYLAND_DISPLAY) !== undefined;
-  const child = Bun.spawn(
-    [emulator, "-avd", avd, "-no-window", "-no-boot-anim", ...(hasCard ? ["-gpu", "host"] : [])],
-    {
-      stdio: ["ignore", out, out],
-      detached: true,
-    },
-  );
+  const args = ["-avd", avd, "-no-window", "-no-boot-anim", ...(hasCard ? ["-gpu", "host"] : [])];
+  const child = spawn(emulator, args, { stdio: ["ignore", out, out], detached: true });
   closeSync(out);
   child.unref();
   return () => {
@@ -204,7 +201,7 @@ export async function turnTo(serial: string, to: Rotation): Promise<boolean> {
   await shell(serial, `settings put system accelerometer_rotation 0; settings put system user_rotation ${to}`);
   const until = Date.now() + TURN_MS;
   while (Date.now() < until) {
-    await Bun.sleep(100);
+    await sleep(100);
     if ((await rotationOf(serial)) === to) return true;
   }
   return false;

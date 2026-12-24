@@ -76,7 +76,7 @@ function open(address: string) {
 
 test("only a page with a ticket gets a screen, and once", async () => {
   const { screens } = setup();
-  const address = screens.ticket(SHOWN).address;
+  const address = (await screens.ticket(SHOWN)).address;
   await open(address).unitsAre(1);
   const again = open(address);
   await new Promise((resolve) => again.socket.addEventListener("close", resolve));
@@ -85,7 +85,7 @@ test("only a page with a ticket gets a screen, and once", async () => {
 
 test("the first picture has with it what the decoder needs, and no more are sent than the page keeps up with", async () => {
   const { screens } = setup();
-  const page = open(screens.ticket(SHOWN).address);
+  const page = open((await screens.ticket(SHOWN)).address);
   await page.unitsAre(9);
   expect(page.units[0]).toEqual([1, 0x42, 0xc0, 0x32]);
   expect(page.units[1]).toEqual([2, 0, 0, 1, 0x67, 0x42, 0xc0, 0x32, 0]);
@@ -102,7 +102,7 @@ test("the first picture has with it what the decoder needs, and no more are sent
 
 test("lifts the finger and the key of a page that goes away", async () => {
   const { screens, told, until, hasEnded } = setup();
-  const page = open(screens.ticket(SHOWN).address);
+  const page = open((await screens.ticket(SHOWN)).address);
   await page.unitsAre(3);
   page.say({ touch: "down", finger: 0, x: 0.5, y: 0.5 });
   page.say({ key: "down", code: 26 });
@@ -117,7 +117,7 @@ test("lifts the finger and the key of a page that goes away", async () => {
 
 test("a page that cannot connect here gets the same by way of its host", async () => {
   const { screens, told, until, hasEnded } = setup();
-  const { ticket } = screens.ticket(SHOWN);
+  const { ticket } = await screens.ticket(SHOWN);
   const units: number[] = [];
   const take = async (count: number, seen = 0) => {
     for (; units.length < count; seen = 0)

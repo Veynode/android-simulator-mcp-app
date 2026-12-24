@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { text } from "node:stream/consumers";
+
+import { which } from "./run";
+
 const PROGRAMS: Partial<Record<NodeJS.Platform, { get: string[]; set: string[] }[]>> = {
   darwin: [{ get: ["pbpaste"], set: ["pbcopy"] }],
   win32: [
@@ -13,7 +19,7 @@ const PROGRAMS: Partial<Record<NodeJS.Platform, { get: string[]; set: string[] }
 };
 
 function programs() {
-  const found = PROGRAMS[process.platform]?.find(({ get }) => Bun.which(get[0]!));
+  const found = PROGRAMS[process.platform]?.find(({ get }) => which(get[0]!));
   if (!found) throw new Error("There is no program for this computer's clipboard: wl-clipboard or xclip is needed");
   return found;
 }
@@ -23,10 +29,14 @@ const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
 
 /** The text in this computer's clipboard. */
 export async function clipboard(): Promise<string> {
-  return new Response(Bun.spawn(programs().get, { env, stderr: "ignore" }).stdout).text();
+  const [program = "", ...args] = programs().get;
+  return text(spawn(program, args, { env, stdio: ["ignore", "pipe", "ignore"] }).stdout);
 }
 
-export async function setClipboard(text: string): Promise<void> {
-  const child = Bun.spawn(programs().set, { env, stdin: new Blob([text]), stdout: "ignore", stderr: "ignore" });
-  if ((await child.exited) !== 0) throw new Error("The text could not be copied");
+export async function setClipboard(words: string): Promise<void> {
+  const [program = "", ...args] = programs().set;
+  const child = spawn(program, args, { env, stdio: ["pipe", "ignore", "ignore"] });
+  child.stdin.on("error", () => {}).end(words);
+  const [code] = await once(child, "exit");
+  if (code !== 0) throw new Error("The text could not be copied");
 }

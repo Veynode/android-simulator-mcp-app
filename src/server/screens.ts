@@ -1,3 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { WebSocket } from "ws";
+
 import {
   type Deed,
   type FromPage,
@@ -15,6 +19,7 @@ import { clipboard, setClipboard } from "./clipboard";
 import * as control from "./control";
 import { adb, devices, type Known, screenOf, shell, turnTo } from "./devices";
 import { elementsOf } from "./elements";
+import { type Door, openDoor } from "./door";
 import { Far } from "./far";
 import { newFile } from "./files";
 import { fromText } from "./from-page";
@@ -84,15 +89,15 @@ export class Screens {
   readonly #pages = new Set<Page>();
   readonly #far = new Map<string, Far>();
   readonly #start: Start;
-  #server: Bun.Server<Watcher> | undefined;
+  #door: Promise<Door> | undefined;
 
   constructor(start: Start = (serial, signal) => Scrcpy.start(serial, { signal })) {
     this.#start = start;
   }
 
   /** Where one page can watch this device. */
-  ticket(shown: Shown): Watch {
-    const { port } = (this.#server ??= this.#listen());
+  async ticket(shown: Shown): Promise<Watch> {
+    const { port } = await (this.#door ??= this.#open());
     const ticket = crypto.randomUUID() + crypto.randomUUID();
     this.#tickets.set(ticket, shown);
     setTimeout(() => this.#tickets.delete(ticket), TICKET_MS).unref();
@@ -127,8 +132,7 @@ export class Screens {
   }
 
   #welcome(ticket: string): Far {
-    const shown = this.#tickets.get(ticket);
-    this.#tickets.delete(ticket);
+    const shown = this.#take(ticket);
     if (!shown) return this.#of(ticket);
     const page: Far = new Far(
       watcherOf(shown),
@@ -143,37 +147,40 @@ export class Screens {
   /** Lifts what is down, and ends what was begun for the pages. */
   async close(): Promise<void> {
     await Promise.all([...this.#pages].map((page) => this.#leave(page)));
-    await this.#server?.stop(true);
+    (await this.#door)?.close();
   }
 
-  #listen(): Bun.Server<Watcher> {
-    for (const port of PORTS)
-      try {
-        return Bun.serve<Watcher>({
-          hostname: "127.0.0.1",
-          port,
-          fetch: (request, server) => {
-            const ticket = new URL(request.url).pathname.slice(1);
-            const shown = this.#tickets.get(ticket);
-            this.#tickets.delete(ticket);
-            if (shown && server.upgrade(request, { data: watcherOf(shown) })) return undefined;
-            return new Response("Not found", { status: 404 });
-          },
-          websocket: {
-            open: (page) => void this.#show(page),
-            message: (page, message) => {
-              if (typeof message === "string") {
-                const said = fromText(message);
-                if (said) void hear(page, said);
-              } else void attempt(page, () => keepDrawing(page, message));
-            },
-            close: (page) => void this.#leave(page),
-          },
-        });
-      } catch (error) {
-        if ((error as { code?: string }).code !== "EADDRINUSE") throw error;
-      }
-    throw new Error("Too many programs show Android devices already");
+  /** Each lets in one page. */
+  #take(ticket: string): Shown | undefined {
+    const shown = this.#tickets.get(ticket);
+    this.#tickets.delete(ticket);
+    return shown;
+  }
+
+  #open(): Promise<Door> {
+    const door = openDoor(PORTS, (ticket) => {
+      const shown = this.#take(ticket);
+      return shown && ((socket) => this.#enter(shown, socket));
+    });
+    // The next one tries again.
+    door.catch(() => (this.#door = undefined));
+    return door;
+  }
+
+  #enter(shown: Shown, socket: WebSocket): void {
+    const page: Page = {
+      data: watcherOf(shown),
+      send: (news) => socket.send(news),
+      sendBinary: (unit) => socket.send(unit),
+      close: (code, why) => socket.close(code, why),
+    };
+    socket.on("message", (message: Buffer, isBinary) => {
+      if (isBinary) return void attempt(page, () => keepDrawing(page, message));
+      const said = fromText(message.toString());
+      if (said) void hear(page, said);
+    });
+    socket.on("close", () => void this.#leave(page));
+    void this.#show(page);
   }
 
   async #leave(page: Page): Promise<void> {
@@ -246,7 +253,7 @@ export class Screens {
 async function endOf({ id, isReal }: Shown): Promise<string> {
   // When adb itself had ended, it knows of no device for a moment.
   for (let i = 0; i < END_TRIES; i++) {
-    if (i > 0) await Bun.sleep(END_MS);
+    if (i > 0) await sleep(END_MS);
     const all = await devices().catch(() => []);
     if (all.some((one) => one.id === id && one.running)) return "The connection to the device broke off";
   }
@@ -335,7 +342,7 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
   screenshot: async (page) => {
     const { serial, name } = page.data.shown;
     const path = newFile("screenshot", name);
-    await Bun.write(path, await screenshot(serial));
+    await writeFile(path, await screenshot(serial));
     tell(page, { saved: "screenshot", path });
   },
   record: async (page) => {
@@ -383,6 +390,6 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
   if (!Buffer.from(png.subarray(0, 4)).equals(PNG)) throw new Error("The drawing is no picture");
   const path = newFile("drawing", page.data.shown.name);
-  await Bun.write(path, png);
+  await writeFile(path, png);
   tell(page, { saved: "drawing", path });
 }

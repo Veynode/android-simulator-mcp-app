@@ -4,6 +4,7 @@ import { z } from "zod";
 import { type Devices, PORTS, type Said, type Started } from "../messages";
 import { type Agent, STEP } from "./agent";
 import { devices, type Known, pick, start } from "./devices";
+import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
 import type { Screens } from "./screens";
 import { sdk } from "./sdk";
@@ -40,7 +41,7 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
   const server = new McpServer({
     name: "android-simulator",
     title: "Android simulator",
-    version: "0.0.0",
+    version,
     icons: [LOGO],
   });
 
@@ -141,7 +142,7 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
     async (given) => {
       const known = (await devices()).find((each) => each.id === given.id);
       if (!known?.running) throw new Error("This device does not run any more");
-      const watch = screens.ticket(running(known));
+      const watch = await screens.ticket(running(known));
       current = given.id;
       return answer("Ready", watch);
     },

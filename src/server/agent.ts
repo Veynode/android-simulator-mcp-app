@@ -7,6 +7,7 @@ import { quoted } from "../quoted";
 import * as control from "./control";
 import { adb, type Known, pixelsOf, rotationOf, shell, turnTo } from "./devices";
 import { elementsOf } from "./elements";
+import { type Size, smaller } from "./picture";
 import { runForBytes, TimeoutError } from "./run";
 import { Scrcpy } from "./scrcpy";
 import { sdk } from "./sdk";
@@ -80,7 +81,6 @@ export type Step = z.infer<typeof STEP>;
 
 type Shown = Known & { serial: string };
 type Answer = { text: string; picture?: string; failed: boolean };
-type Size = { width: number; height: number };
 /** The screen in dp, as it is seen. `pixels`: how many a dp has. */
 type Room = { size: Size; pixels: number };
 /** And what is on it. */
@@ -185,14 +185,14 @@ const isKeys = ({ type, key }: Step) => type !== undefined || key !== undefined;
 
 /** Until what was begun is there: the same window has the focus twice. Reading the screen waits for the rest. */
 async function rest(serial: string): Promise<void> {
-  await Bun.sleep(BEGIN_MS);
+  await pause(BEGIN_MS);
   const until = Date.now() + FOCUS_MS;
   let last = "";
   while (Date.now() < until) {
     const now = /mCurrentFocus=(Window\{.*\})/.exec(await shell(serial, "dumpsys window displays"))?.[1] ?? "";
     if (now !== "" && now === last) return;
     last = now;
-    await Bun.sleep(LOOK_MS);
+    await pause(LOOK_MS);
   }
 }
 
@@ -204,7 +204,7 @@ async function untilKeyboard(serial: string): Promise<void> {
     const said = await shell(serial, "dumpsys input_method");
     const isReady = said.includes("mIsInputViewShown=true") && /mServedInputConnection=(?!null)/.test(said);
     times = isReady ? times + 1 : 0;
-    if (times < 2) await Bun.sleep(LOOK_MS);
+    if (times < 2) await pause(LOOK_MS);
   }
 }
 
@@ -217,7 +217,7 @@ async function roomOf(serial: string): Promise<Room> {
 async function see(serial: string): Promise<Seen> {
   let found = await elementsOf(serial);
   for (let i = 1; i < EMPTY_TRIES && found.elements.length === 0; i++) {
-    await Bun.sleep(EMPTY_MS);
+    await pause(EMPTY_MS);
     found = await elementsOf(serial);
   }
   const { elements, app, size } = found;
@@ -325,7 +325,7 @@ function placeOn({ size, pixels }: Room, x: number, y: number) {
 async function inFrames(seconds: number, draw: (part: number) => void): Promise<void> {
   const begun = performance.now();
   for (let part = 0; part < 1;) {
-    await Bun.sleep(FRAME_MS);
+    await pause(FRAME_MS);
     part = Math.min(1, (performance.now() - begun) / (seconds * 1000));
     draw(part);
   }
@@ -348,7 +348,7 @@ async function move(hand: Hand, room: Room, ways: [number, number, number, numbe
       placeOn(room, a, b);
   say("down", 0);
   if (ways.some(([x, y, toX, toY]) => x !== toX || y !== toY)) await inFrames(seconds, (part) => say("move", part));
-  else await Bun.sleep(seconds * 1000);
+  else await pause(seconds * 1000);
   say("up", 1);
 }
 
@@ -427,7 +427,5 @@ async function begin(serial: string, what: string): Promise<void> {
 /** In dp, so that a place in it is that place on the screen. */
 async function pictureOf(serial: string, size?: Size): Promise<string> {
   const png = await runForBytes([sdk().adb, "-s", serial, "exec-out", "screencap", "-p"]);
-  const picture = new Bun.Image(png);
-  const small = size ? picture.resize(size.width, size.height) : picture.resize(480);
-  return Buffer.from(await small.jpeg({ quality: 80 }).bytes()).toString("base64");
+  return smaller(png, size?.width ?? 480, size?.height).toString("base64");
 }

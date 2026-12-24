@@ -1,10 +1,14 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { Awake } from "./awake";
 import { adb } from "./devices";
 import { type Packet, Packets } from "./packets";
+import { ended } from "./run";
 import { sdk } from "./sdk";
 
 /** It has to be told its own version, and takes no other. */
@@ -24,16 +28,18 @@ type Options = { signal?: AbortSignal; hasVideo?: boolean };
 export class Scrcpy {
   readonly #video: Socket | undefined;
   readonly #control: Socket;
-  readonly #child: Bun.Subprocess;
+  readonly #child: ChildProcess;
+  readonly ended: Promise<void>;
   #heard = Buffer.alloc(0);
   #onText: ((text: string) => void) | undefined;
   readonly #letSleep: (() => void) | undefined;
 
-  private constructor(serial: string, video: Socket | undefined, control: Socket, child: Bun.Subprocess) {
+  private constructor(serial: string, video: Socket | undefined, control: Socket, child: ChildProcess) {
     if (video) this.#letSleep = awake.hold(serial);
     this.#video = video;
     this.#control = control;
     this.#child = child;
+    this.ended = ended(child);
     control.setNoDelay(true);
     control.on("error", () => {});
     control.on("data", (data: Buffer) => this.#hear(data));
@@ -50,35 +56,21 @@ export class Scrcpy {
     const port = Number(await adb(serial, "forward", "tcp:0", `localabstract:scrcpy_${name}`));
     const video = hasVideo ? [`max_size=${LONGEST}`, "max_fps=60"] : ["video=false", "send_device_meta=false"];
     const options = [`scid=${name}`, "tunnel_forward=true", "audio=false", ...video];
-    const child = Bun.spawn(
-      [
-        sdk().adb,
-        "-s",
-        serial,
-        "shell",
-        `CLASSPATH=${file}`,
-        "app_process",
-        "/",
-        "com.genymobile.scrcpy.Server",
-      ].concat(
-        VERSION,
-        options,
-        // What is copied on a device stays there, until the person copies it with the menu.
-        "clipboard_autosync=false",
-        // When this program is ended hard before it does that itself.
-        `; rm -f ${file}`,
-      ),
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
-    );
-    const said = new Response(child.stdout).text();
+    const server = [`CLASSPATH=${file}`, "app_process", "/", "com.genymobile.scrcpy.Server", VERSION, ...options];
+    // What is copied on a device stays there, until the person copies it with the menu.
+    server.push("clipboard_autosync=false");
+    // When this program is ended hard before it does that itself.
+    server.push(`; rm -f ${file}`);
+    const child = spawn(sdk().adb, ["-s", serial, "shell", ...server], { stdio: ["ignore", "pipe", "ignore"] });
+    const said = text(child.stdout);
     try {
       const socket = await first(port, child, signal);
       if (!hasVideo) return new Scrcpy(serial, undefined, socket, child);
       return new Scrcpy(serial, socket, connect(port, "127.0.0.1"), child);
     } catch (error) {
-      const ended = child.exitCode !== null;
+      const hasEnded = child.exitCode !== null;
       child.kill();
-      const why = ended && (await said).split("\n").findLast((line) => line.includes("ERROR"));
+      const why = hasEnded && (await said).split("\n").findLast((line) => line.includes("ERROR"));
       throw why ? new Error(why.replace(/.*ERROR:\s*/, "")) : error;
     } finally {
       // It has read all of it, and both connections stay.
@@ -93,10 +85,6 @@ export class Scrcpy {
   async *packets(): AsyncGenerator<Packet> {
     const packets = new Packets();
     for await (const part of this.#video ?? []) yield* packets.take(part as Buffer);
-  }
-
-  get ended(): Promise<unknown> {
-    return this.#child.exited;
   }
 
   say(message: Buffer): void {
@@ -135,7 +123,7 @@ export class Scrcpy {
 }
 
 /** adb takes a connection before the server on the device is there. One byte says that it is. */
-async function first(port: number, child: Bun.Subprocess, signal?: AbortSignal): Promise<Socket> {
+async function first(port: number, child: ChildProcess, signal?: AbortSignal): Promise<Socket> {
   for (let i = 0; i < TRIES && child.exitCode === null; i++) {
     signal?.throwIfAborted();
     const socket = connect(port, "127.0.0.1");
@@ -146,7 +134,7 @@ async function first(port: number, child: Bun.Subprocess, signal?: AbortSignal):
     });
     if (isThere) return socket;
     socket.destroy();
-    await Bun.sleep(TRY_MS);
+    await sleep(TRY_MS);
   }
   throw new Error("The device's screen does not start");
 }
