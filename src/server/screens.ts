@@ -23,10 +23,11 @@ import { type Door, openDoor } from "./door";
 import { Far } from "./far";
 import { newFile } from "./files";
 import { fromText } from "./from-page";
+import { Microphone } from "./microphone";
 import { profileOf } from "./packets";
 import { recordOn, type Recording } from "./recording";
 import { runForBytes } from "./run";
-import { Scrcpy } from "./scrcpy";
+import { Scrcpy, soundOf } from "./scrcpy";
 import { sdk } from "./sdk";
 import { onDevice, Typing } from "./typing";
 
@@ -52,6 +53,10 @@ export type Watcher = {
   letTurn?: boolean;
   recording?: Recording | undefined;
   isBeginning?: boolean;
+  /** Ends what is heard, and what is spoken into. */
+  sound?: AbortController | undefined;
+  microphone?: AbortController | undefined;
+  speak?: ((sound: string) => void) | undefined;
   ahead: number;
   /** It waits for the page. */
   more?: (() => void) | undefined;
@@ -286,7 +291,7 @@ async function attempt(page: Page, work: () => Promise<unknown>): Promise<void> 
 /** Answers when what comes next may be done. What is typed keeps its order by itself, and all else waits for it. */
 function hear(page: Page, said: FromPage): Promise<unknown> | void {
   const { typing, gone } = page.data;
-  if (!typing.busy || "seen" in said || "text" in said || "key" in said) return act(page, said);
+  if (!typing.busy || "seen" in said || "speak" in said || "text" in said || "key" in said) return act(page, said);
   return typing.busy.then(() => gone.signal.aborted || act(page, said));
 }
 
@@ -299,7 +304,8 @@ function act(page: Page, said: FromPage): void {
       data.more?.();
       data.more = undefined;
     }
-  } else if ("touch" in said) touch(data, said);
+  } else if ("speak" in said) data.speak?.(said.speak);
+  else if ("touch" in said) touch(data, said);
   else if ("scroll" in said) {
     const { x, y, across, down } = said.scroll;
     scrcpy?.say(control.scroll({ x, y }, across, down, data.size));
@@ -369,6 +375,25 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     const { elements, app } = await elementsOf(page.data.shown.serial);
     tell(page, { elements, app });
   },
+  sound: (page) =>
+    lasting(page, "sound", async (signal, begun) => {
+      for await (const piece of soundOf(page.data.shown.serial, signal)) {
+        begun();
+        page.sendBinary(Buffer.concat([Buffer.of(UNIT.sound), piece]));
+      }
+    }),
+  "no-sound": async ({ data }) => data.sound?.abort(),
+  microphone: (page) =>
+    lasting(page, "microphone", async (signal, begun) => {
+      const microphone = await Microphone.open(page.data.shown.serial);
+      page.data.speak = (sound) => microphone.say(sound);
+      const stopped = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      begun();
+      if (!signal.aborted) await Promise.race([stopped, microphone.ended]);
+      page.data.speak = undefined;
+      microphone.close();
+    }),
+  "no-microphone": async ({ data }) => data.microphone?.abort(),
   // When the page leaves, scrcpy turns it on again: nobody finds the device dark and unlocked.
   "screen-off": async ({ data }) => data.scrcpy?.say(control.ownScreen(false)),
   "screen-on": async ({ data }) => data.scrcpy?.say(control.ownScreen(true)),
@@ -376,6 +401,28 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     if (!data.shown.isReal) await adb(data.shown.serial, "emu", "kill");
   },
 };
+
+/** Works until it is stopped or the page goes away, and the page hears when that begins and ends. */
+async function lasting(
+  page: Page,
+  name: "sound" | "microphone",
+  work: (signal: AbortSignal, begun: () => void) => Promise<void>,
+): Promise<void> {
+  const { data } = page;
+  if (data[name]) return;
+  const stop = (data[name] = new AbortController());
+  const say = (isOn: boolean) => tell(page, name === "sound" ? { sound: isOn } : { microphone: isOn });
+  let hasBegun = false;
+  try {
+    await work(AbortSignal.any([stop.signal, data.gone.signal]), () => {
+      if (!hasBegun) say(true);
+      hasBegun = true;
+    });
+  } finally {
+    data[name] = undefined;
+    say(false);
+  }
+}
 
 async function stopRecording(page: Page): Promise<void> {
   const { recording, shown } = page.data;

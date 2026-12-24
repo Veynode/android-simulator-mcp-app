@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { Awake } from "./awake";
 import { adb } from "./devices";
-import { type Packet, Packets } from "./packets";
+import { NothingError, type Packet, Packets, SOUND_INTRO } from "./packets";
 import { ended } from "./run";
 import { sdk } from "./sdk";
 
@@ -22,7 +22,61 @@ const COPY_MS = 1500;
 
 const awake = new Awake();
 
-type Options = { signal?: AbortSignal; hasVideo?: boolean };
+type Options = { signal?: AbortSignal | undefined; hasVideo?: boolean };
+
+/** Starts scrcpy's server on a device, and gives the first of the connections it takes. `connect` makes the next. */
+async function launch(serial: string, wanted: string[], signal?: AbortSignal) {
+  const name = randomInt(0x7fffffff).toString(16).padStart(8, "0");
+  const file = `/data/local/tmp/android-simulator-${name}.jar`;
+  await adb(serial, "push", SERVER, file);
+  const port = Number(await adb(serial, "forward", "tcp:0", `localabstract:scrcpy_${name}`));
+  const options = [`scid=${name}`, "tunnel_forward=true", ...wanted];
+  const server = [`CLASSPATH=${file}`, "app_process", "/", "com.genymobile.scrcpy.Server", VERSION, ...options];
+  // When this program is ended hard before it does that itself.
+  server.push(`; rm -f ${file}`);
+  const child = spawn(sdk().adb, ["-s", serial, "shell", ...server], { stdio: ["ignore", "pipe", "ignore"] });
+  const said = text(child.stdout);
+  try {
+    return { child, socket: await first(port, child, signal), connect: () => connect(port, "127.0.0.1") };
+  } catch (error) {
+    const hasEnded = child.exitCode !== null;
+    child.kill();
+    const why = hasEnded && (await said).split("\n").findLast((line) => line.includes("ERROR"));
+    throw why ? new Error(why.replace(/.*ERROR:\s*/, "")) : error;
+  } finally {
+    // It has read all of it, and the connections stay.
+    setTimeout(() => {
+      void adb(serial, "forward", "--remove", `tcp:${port}`).catch(() => {});
+      void adb(serial, "shell", `rm -f ${file}`).catch(() => {});
+    }, 1000).unref();
+  }
+}
+
+/** It ends by itself once its connections have, and puts back what it has changed on the device. */
+const letEnd = (child: ChildProcess) => void setTimeout(() => child.kill(), 3000).unref();
+
+/** What a device plays, in pieces of Opus, until the signal. Meanwhile it is silent itself. */
+export async function* soundOf(serial: string, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+  const { child, socket } = await launch(serial, ["video=false", "control=false", "send_device_meta=false"], signal);
+  const end = () => socket.destroy();
+  signal.addEventListener("abort", end);
+  if (signal.aborted) end();
+  try {
+    const packets = new Packets(SOUND_INTRO);
+    for await (const part of socket)
+      for (const packet of packets.take(part as Buffer)) if ("picture" in packet) yield packet.picture;
+    throw new Error("The sound has ended");
+  } catch (error) {
+    if (signal.aborted) return;
+    throw error instanceof NothingError
+      ? new Error("This device does not give its sound: Android 11 or newer does")
+      : error;
+  } finally {
+    signal.removeEventListener("abort", end);
+    end();
+    letEnd(child);
+  }
+}
 
 /** scrcpy's server on a device: its screen, and the way for touches and keys. */
 export class Scrcpy {
@@ -50,35 +104,11 @@ export class Scrcpy {
    * a device that is on a cable or a charger does not fall asleep.
    */
   static async start(serial: string, { signal, hasVideo = true }: Options = {}): Promise<Scrcpy> {
-    const name = randomInt(0x7fffffff).toString(16).padStart(8, "0");
-    const file = `/data/local/tmp/android-simulator-${name}.jar`;
-    await adb(serial, "push", SERVER, file);
-    const port = Number(await adb(serial, "forward", "tcp:0", `localabstract:scrcpy_${name}`));
     const video = hasVideo ? [`max_size=${LONGEST}`, "max_fps=60"] : ["video=false", "send_device_meta=false"];
-    const options = [`scid=${name}`, "tunnel_forward=true", "audio=false", ...video];
-    const server = [`CLASSPATH=${file}`, "app_process", "/", "com.genymobile.scrcpy.Server", VERSION, ...options];
     // What is copied on a device stays there, until the person copies it with the menu.
-    server.push("clipboard_autosync=false");
-    // When this program is ended hard before it does that itself.
-    server.push(`; rm -f ${file}`);
-    const child = spawn(sdk().adb, ["-s", serial, "shell", ...server], { stdio: ["ignore", "pipe", "ignore"] });
-    const said = text(child.stdout);
-    try {
-      const socket = await first(port, child, signal);
-      if (!hasVideo) return new Scrcpy(serial, undefined, socket, child);
-      return new Scrcpy(serial, socket, connect(port, "127.0.0.1"), child);
-    } catch (error) {
-      const hasEnded = child.exitCode !== null;
-      child.kill();
-      const why = hasEnded && (await said).split("\n").findLast((line) => line.includes("ERROR"));
-      throw why ? new Error(why.replace(/.*ERROR:\s*/, "")) : error;
-    } finally {
-      // It has read all of it, and both connections stay.
-      setTimeout(() => {
-        void adb(serial, "forward", "--remove", `tcp:${port}`).catch(() => {});
-        void adb(serial, "shell", `rm -f ${file}`).catch(() => {});
-      }, 1000).unref();
-    }
+    const options = ["audio=false", ...video, "clipboard_autosync=false"];
+    const { child, socket, connect: more } = await launch(serial, options, signal);
+    return hasVideo ? new Scrcpy(serial, socket, more(), child) : new Scrcpy(serial, undefined, socket, child);
   }
 
   /** Until it ends. While nobody asks for the next one the device waits, and leaves out pictures in between. */
@@ -106,8 +136,7 @@ export class Scrcpy {
     this.#letSleep?.();
     this.#video?.destroy();
     this.#control.destroy();
-    // It ends by itself then, and puts back what it has changed on the device.
-    setTimeout(() => this.#child.kill(), 3000).unref();
+    letEnd(this.#child);
   }
 
   /** Texts are all that it says with these options: a zero, their length, and the text. */

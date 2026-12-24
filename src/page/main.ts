@@ -18,6 +18,7 @@ import { messageOf as messageOfKey } from "./keys";
 import { describe, Drawing, elementAt } from "./marks";
 import { type Item, menu } from "./menu";
 import { isFar, type Watching, watch } from "./screen";
+import { canHear, openMicrophone, openPlayer, type Player } from "./sound";
 import { holdAt, typing } from "./typing";
 
 const TOAST_MS = 4000;
@@ -44,6 +45,12 @@ let chosen: Known | undefined;
 let watching: Watching | undefined;
 let screen: Screen | undefined;
 let recording = false;
+/** What the device plays is heard here. */
+let player: Player | undefined;
+/** Stops hearing the person. */
+let hush: (() => void) | undefined;
+/** The host lets this page use the microphone. */
+let canSpeak = false;
 /** Which attempt to show one this is: an answer to an earlier one is late. */
 let attempt = 0;
 /** How often a connection that was lost is still tried. */
@@ -101,7 +108,52 @@ function stop(): void {
   watching = undefined;
   screen = undefined;
   recording = false;
+  silence();
+  stopSpeaking();
   setMode("use");
+}
+
+function listenIn(): void {
+  if (player) {
+    act("no-sound");
+    return silence();
+  }
+  player = openPlayer((why) => {
+    act("no-sound");
+    silence();
+    toast(why);
+  });
+  act("sound");
+}
+
+function silence(): void {
+  player?.close();
+  player = undefined;
+}
+
+async function speak(): Promise<void> {
+  if (hush) {
+    act("no-microphone");
+    return stopSpeaking();
+  }
+  const mine = attempt;
+  try {
+    const close = await openMicrophone(send, () => {
+      act("no-microphone");
+      stopSpeaking();
+    });
+    if (mine !== attempt || hush) return close();
+    hush = close;
+    act("microphone");
+  } catch (error) {
+    const isRefused = error instanceof DOMException && error.name === "NotAllowedError";
+    toast(isRefused ? "The browser does not let this page use the microphone" : messageOf(error));
+  }
+}
+
+function stopSpeaking(): void {
+  hush?.();
+  hush = undefined;
 }
 
 /** Looks which devices there are, and shows the one that was chosen, or else the first that runs. */
@@ -143,6 +195,7 @@ async function show(): Promise<void> {
         showTools();
       },
       onNews: hear,
+      onSound: (piece) => player?.play(piece),
       onEnd: (why, isLost) => {
         stop();
         if (isSeen) tries = isLost ? TRIES : 0;
@@ -171,6 +224,11 @@ function hear(news: ToPage): void {
   } else if ("recording" in news) {
     ({ recording } = news);
     showTools();
+  } else if ("sound" in news) {
+    if (!news.sound) silence();
+  } else if ("microphone" in news) {
+    if (news.microphone) toast(`${chosen?.name ?? "The device"} hears you`);
+    else stopSpeaking();
   } else if ("elements" in news) {
     elements = { all: news.elements, app: news.app };
     canvas.style.cursor = "";
@@ -254,6 +312,9 @@ const menus: Record<string, () => Item[]> = {
     "line",
     row("Light or dark", () => act("appearance")),
     "line",
+    ...(canHear() ? [row("Sound", listenIn, { checked: player !== undefined })] : []),
+    ...(canSpeak ? [row("Speak into its microphone", () => void speak(), { checked: hush !== undefined })] : []),
+    ...(canHear() || canSpeak ? ["line" as const] : []),
     row("Take a screenshot", () => act("screenshot")),
     row(recording ? "Stop recording" : "Record the screen", record),
     "line",
@@ -477,6 +538,7 @@ const ready = connect({
     if (safeAreaInsets?.bottom !== undefined) root.style.setProperty("--bottom", `${safeAreaInsets.bottom}px`);
     if (displayMode !== undefined) root.toggleAttribute("data-inline", displayMode === "inline");
   },
+  onAllowed: ({ microphone }) => (canSpeak = microphone !== undefined),
   onEnd: stop,
 });
 // Not once it is seen: a browser may say so only seconds later.

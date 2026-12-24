@@ -6,6 +6,8 @@ type ToolResult = { content?: { type: string; text?: string }[]; structuredConte
 export type HostListener = {
   /** What the host says of itself: at first all of it, later what has changed. */
   onContext: (context: Json) => void;
+  /** What it lets the page do, once at the beginning. */
+  onAllowed: (permissions: Json) => void;
   /** It takes the page away. */
   onEnd: () => void;
 };
@@ -32,7 +34,7 @@ export async function call<Result>(name: string, args: Json = {}): Promise<Resul
   return result.structuredContent as Result;
 }
 
-export async function connect({ onContext, onEnd }: HostListener): Promise<void> {
+export async function connect({ onContext, onAllowed, onEnd }: HostListener): Promise<void> {
   addEventListener("message", ({ source, data }: MessageEvent<Json>) => {
     if (source !== parent || data?.jsonrpc !== "2.0") return;
     if (data.method === undefined) {
@@ -46,11 +48,12 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
     if (data.method === "ui/resource-teardown") onEnd();
     if (data.id !== undefined) post({ id: data.id, result: {} });
   });
-  const { hostContext = {} } = (await request("ui/initialize", {
+  const { hostContext = {}, hostCapabilities } = (await request("ui/initialize", {
     protocolVersion: "2026-01-26",
     appInfo: { name: "Android simulator", version: "0.0.0" },
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-  })) as { hostContext?: Json };
+  })) as { hostContext?: Json; hostCapabilities?: { sandbox?: { permissions?: Json } } };
+  onAllowed(hostCapabilities?.sandbox?.permissions ?? {});
   onContext(hostContext);
   notify("ui/notifications/initialized", {});
 }

@@ -47,6 +47,10 @@ export type Deed =
   | "record"
   | "stop-recording"
   | "elements"
+  | "sound"
+  | "no-sound"
+  | "microphone"
+  | "no-microphone"
   | "screen-off"
   | "screen-on"
   | "shut-down";
@@ -64,21 +68,26 @@ export type FromPage =
   | { text: string }
   | { turn: Rotation }
   | { do: Deed }
+  /** Into the device's microphone, once that is on: 16 kHz, one channel, 16 bit, in base64. */
+  | { speak: string }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
   | { seen: number };
 
 export type ToPage =
   | { screen: Screen }
   | { recording: boolean }
+  /** What the device plays comes here, and what the person says goes there. */
+  | { sound: boolean }
+  | { microphone: boolean }
   | { saved: "screenshot" | "recording" | "drawing"; path: string }
   | { elements: Element[]; app: string }
   | { failed: string };
 
 /**
  * The screen comes in binary messages: one byte for the kind, then the data. `description`: the three bytes that name
- * the video's profile and level. `still`: a PNG.
+ * the video's profile and level. `still`: a PNG. `sound`: a piece of Opus, 48 kHz with two channels.
  */
-export const UNIT = { description: 1, key: 2, delta: 3, still: 4 } as const;
+export const UNIT = { description: 1, key: 2, delta: 3, still: 4, sound: 5 } as const;
 
 /** Those of Android's keys that both sides need. */
 export const KEY = { home: 3, back: 4, volumeUp: 24, volumeDown: 25, power: 26, recents: 187 } as const;

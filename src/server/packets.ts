@@ -1,4 +1,4 @@
-/** What comes from scrcpy's server on the video's connection. */
+/** What comes from scrcpy's server on the connection of the video, or of the sound: there a picture is a piece of it. */
 export type Packet =
   /** A new video begins, of this size. */
   | { size: { width: number; height: number } }
@@ -6,18 +6,27 @@ export type Packet =
   | { config: Uint8Array }
   | { picture: Uint8Array; isKey: boolean };
 
-/** The device's name and the codec, which come once. */
+/** The device's name and the codec, which come once. With the sound only the codec does. */
 const INTRO = 64 + 4;
+export const SOUND_INTRO = 4;
 const HEAD = 12;
 const SESSION = 0x80;
 const CONFIG = 0x40;
 const KEY = 0x20;
+
+/** The device does not give what was asked for. */
+export class NothingError extends Error {}
 
 /** Parts it into packets. They come cut anywhere. */
 export class Packets {
   #parts: Uint8Array[] = [];
   #size = 0;
   #isIntroduced = false;
+  readonly #intro: number;
+
+  constructor(intro = INTRO) {
+    this.#intro = intro;
+  }
 
   /** The packets that are whole now. */
   take(part: Uint8Array): Packet[] {
@@ -25,8 +34,11 @@ export class Packets {
     this.#size += part.length;
     const packets: Packet[] = [];
     if (!this.#isIntroduced) {
-      if (!this.#peek(INTRO)) return packets;
-      this.#drop(INTRO);
+      const intro = this.#peek(this.#intro);
+      if (!intro) return packets;
+      // In place of a codec: it has none of it to give.
+      if (intro.slice(this.#intro - 4, this.#intro).every((byte) => byte <= 1)) throw new NothingError();
+      this.#drop(this.#intro);
       this.#isIntroduced = true;
     }
     for (;;) {

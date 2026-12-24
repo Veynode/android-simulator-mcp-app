@@ -51,7 +51,12 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
         uri: PAGE,
         mimeType: HTML,
         text: await page(),
-        _meta: { ui: { csp: { connectDomains: PORTS.map((port) => `ws://127.0.0.1:${port}`) } } },
+        _meta: {
+          ui: {
+            csp: { connectDomains: PORTS.map((port) => `ws://127.0.0.1:${port}`) },
+            permissions: { microphone: {} },
+          },
+        },
       },
     ],
   }));

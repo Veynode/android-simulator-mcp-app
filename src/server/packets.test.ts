@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { Packets, profileOf } from "./packets";
+import { NothingError, Packets, profileOf, SOUND_INTRO } from "./packets";
 
-const INTRO = new Uint8Array(68);
+const INTRO = [...new Uint8Array(64), ...Buffer.from("h264")];
 const SIZE = [0x80, 0, 0, 0, 0, 0, 0x02, 0xc8, 0, 0, 0x06, 0x40];
 const CONFIG = [0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 7, 8];
 const KEY = [0x20, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 1, 2, 3];
@@ -26,6 +26,12 @@ test("finds the same packets, however they are cut", () => {
     });
     expect(plain).toEqual(expected);
   }
+});
+
+test("a device that gives no sound says so in place of the codec", () => {
+  expect(new Packets(SOUND_INTRO).take(Uint8Array.from([...Buffer.from("opus"), ...OTHER]))).toHaveLength(1);
+  for (const none of [0, 1])
+    expect(() => new Packets(SOUND_INTRO).take(Uint8Array.of(0, 0, 0, none))).toThrow(NothingError);
 });
 
 test("finds the profile behind a head of three or four bytes", () => {

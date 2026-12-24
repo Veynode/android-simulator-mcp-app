@@ -24,7 +24,7 @@
   "files": [
     "dist",
     "vendor",
-    "device/look.jar"
+    "device/*.jar"
   ],
   "engines": {
     "node": ">=22"

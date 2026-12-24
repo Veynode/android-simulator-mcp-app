@@ -21,11 +21,16 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
       "record",
       "stop-recording",
       "elements",
+      "sound",
+      "no-sound",
+      "microphone",
+      "no-microphone",
       "screen-off",
       "screen-on",
       "shut-down",
     ]),
   }),
+  z.strictObject({ speak: z.base64().max(20_000) }),
   z.strictObject({ seen: whole }),
 ]);
 

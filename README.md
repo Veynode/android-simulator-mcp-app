@@ -51,6 +51,7 @@ Then ask the agent to show you the simulator. [These programs](https://modelcont
 - **Device**: every emulator of the SDK, and every device that adb is connected to. An emulator that is off is started when you choose it, without a window of its own.
 - **Touch**: tap, swipe and scroll on the screen, and type once it has the focus. Drag with ⌥ (Alt) held for two fingers, right-click to go back.
 - **Edit** and **Device** menus: undo, copy and paste with the computer's clipboard, notifications, rotate, light or dark, shut down.
+- **Sound** in the **Device** menu plays here what the device plays, which is silent itself meanwhile. **Speak into its microphone** gives its apps your voice in place of what is around it, for as long as it is on.
 - **A real device's own screen** can be turned off and on in the **Device** menu, while you go on using it here. It is dark then, not locked: its button turns the screen on, for anybody. When you leave, or the connection breaks off, the screen comes on again. While you watch a device that is on a cable or a charger it does not fall asleep; one without does after its usual time, if nobody touches it.
 - **Screenshot and recording**: saved on the desktop, or in the folder that `SIMULATOR_FILES` names.
 - **Pointer**: choose a button or a text on the screen, and the agent is told which one it is.
@@ -66,8 +67,8 @@ page (sandboxed frame) ── MCP, through the host ──▶ server ──▶ a
 ```
 
 - `src/main.ts` builds the page into one HTML text and serves MCP over stdio.
-- `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what an agent does, `screens.ts` the WebSocket, `scrcpy.ts` starts scrcpy's server on the device, `awake.ts` keeps it from falling asleep, `typing.ts` and `keyboard.ts` write on it, `packets.ts` and `control.ts` speak its protocol, `elements.ts` reads what is on the screen.
-- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `input.ts` touches and keys, `marks.ts` choosing and drawing.
+- `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what an agent does, `screens.ts` the WebSocket, `scrcpy.ts` starts scrcpy's server on the device, `awake.ts` keeps it from falling asleep, `typing.ts` and `keyboard.ts` write on it, `packets.ts` and `control.ts` speak its protocol, `microphone.ts` gives the device a voice, `elements.ts` reads what is on the screen.
+- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `sound.ts` what is heard and spoken, `input.ts` touches and keys, `marks.ts` choosing and drawing.
 - `src/messages.ts`: what the two say to each other.
 
 The WebSocket takes a page only with a ticket that it got through its host, and each ticket once: any other page in a browser could reach the port too.
@@ -82,7 +83,7 @@ What a page says is checked before any of it reaches the device (`from-page.ts`)
 - An emulator makes the video without help of the graphics card. On a busy computer it is less smooth.
 - Text that needs an input method, such as Chinese, cannot be typed on a computer's keyboard: paste it. A phone's keyboard writes it.
 - What a phone's keyboard or an agent writes is pasted when it is not plain English, or when the device's own keyboard is not an English one, as a Chinese one would take the letters for Pinyin. It then takes the place of what was in the device's clipboard.
-- No sound.
+- Sound needs Android 11 or newer, and the microphone Android 13. For the microphone the program that shows the App has to let its page use yours, as MCP Apps ask for it (`permissions.microphone`): the menu has no row for it where it does not. Both were tried on an emulator with Android 16 only.
 - Whether a device's own screen can be turned off depends on the device, and nothing tells here when it stays on. A Pixel 6 and an emulator do it.
 - The tree has what apps tell accessibility: a game or a drawn canvas may tell nothing. A picture helps then.
 - Tried on a Mac with Apple silicon, with an emulator with Android 16 and a Pixel 6 with Android 17. On Windows and Linux only the start of the server is tried. Not yet tried: other real devices, and the page on a real phone (only in a page as small as one, on a connection made slower).
@@ -109,7 +110,7 @@ npm version minor && git push --follow-tags
 
 [MIT](LICENSE), but for these:
 
-- `vendor/scrcpy-server-v5.0.1` is the server of [scrcpy](https://github.com/Genymobile/scrcpy), as released, under the Apache License 2.0 in `vendor/scrcpy-LICENSE`. It runs on the device while a page or an agent uses it, and leaves nothing there. `device/look.jar`, which reads what is on the screen, is our own: it is built from `Look.java` beside it with `bun run build:device`.
+- `vendor/scrcpy-server-v5.0.1` is the server of [scrcpy](https://github.com/Genymobile/scrcpy), as released, under the Apache License 2.0 in `vendor/scrcpy-LICENSE`. It runs on the device while a page or an agent uses it, and leaves nothing there. `device/look.jar`, which reads what is on the screen, and `device/speak.jar`, which speaks into the microphone, are our own: they are built from `Look.java` and `Speak.java` beside them with `bun run build:device`.
 - The robot in `src/server/logo.svg` is reproduced from work created and shared by Google, and used according to the terms of the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
 
 This is not made or endorsed by Google. Android and Pixel are trademarks of Google LLC.
