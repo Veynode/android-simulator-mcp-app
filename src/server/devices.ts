@@ -207,8 +207,11 @@ export async function turnTo(serial: string, to: Rotation): Promise<boolean> {
   return false;
 }
 
-/** The device an agent means: by its name, id or serial, else the one used last, else the only one that runs. */
-export function pick(all: Known[], wanted: string | undefined, last: string | undefined): Known {
+/**
+ * The device an agent means: by its name, id or serial, else the only one that runs: with several, the one used last may
+ * be that of another chat.
+ */
+export function pick(all: Known[], wanted: string | undefined): Known {
   const names = all.map(({ name }) => name).join(", ") || "none";
   if (wanted !== undefined) {
     const plain = (text: string) =>
@@ -223,7 +226,9 @@ export function pick(all: Known[], wanted: string | undefined, last: string | un
     return found;
   }
   const running = all.filter((one) => one.running);
-  const found = running.find(({ id }) => id === last) ?? (running.length === 1 ? running[0] : undefined);
-  if (found) return found;
-  throw new Error(running.length === 0 ? `No device runs. There are: ${names}` : `Say which device: ${names}`);
+  const [found] = running;
+  if (!found) throw new Error(`No device runs. The tool \`simulator\` with one of these starts it: ${names}`);
+  if (running.length === 1) return found;
+  const those = running.map(({ name, serial }) => (serial ? `${name} (${serial})` : name)).join(", ");
+  throw new Error(`Several run, and some may be in use by others. Say which one with \`device\`: ${those}`);
 }

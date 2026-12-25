@@ -43,7 +43,7 @@ Override density: 480
   });
 });
 
-test("an agent means the device it names, else the last one, else the only one that runs", () => {
+test("an agent means the device it names, else the only one that runs", () => {
   const one = (name: string, running: boolean): Known => ({
     id: `avd:${name}`,
     name: name.replaceAll("_", " "),
@@ -53,10 +53,9 @@ test("an agent means the device it names, else the last one, else the only one t
     ...(running && { serial: `serial-${name}` }),
   });
   const [a, b, off] = [one("Pixel_8", true), one("Pixel_9", true), one("Tablet", false)];
-  expect(pick([a, b, off], "pixel_9", a.id)).toBe(b);
-  expect(pick([a, b, off], "serial-Pixel_8", undefined)).toBe(a);
-  expect(pick([a, b, off], undefined, b.id)).toBe(b);
-  expect(pick([a, off], undefined, off.id)).toBe(a);
-  expect(() => pick([a, b, off], undefined, undefined)).toThrow("Say which device");
-  expect(() => pick([off], undefined, undefined)).toThrow("No device runs");
+  expect(pick([a, b, off], "pixel_9")).toBe(b);
+  expect(pick([a, b, off], "serial-Pixel_8")).toBe(a);
+  expect(pick([a, off], undefined)).toBe(a);
+  expect(() => pick([a, b, off], undefined)).toThrow("Pixel 8 (serial-Pixel_8), Pixel 9 (serial-Pixel_9)");
+  expect(() => pick([off], undefined)).toThrow("No device runs");
 });

@@ -18,7 +18,7 @@ const LOGO = {
 };
 
 const forPage = { ui: { visibility: ["app"] } };
-const device = z.string().optional().describe("Name or serial. Without it: the one in use");
+const device = z.string().optional().describe("Name or serial. Needed when several run");
 const picture = z.boolean().optional();
 const ticket = z.string();
 const count = z.int().min(0);
@@ -29,6 +29,18 @@ const answer = (text: string, told: object): CallToolResult => ({
   structuredContent: { ...told },
 });
 
+/** What an agent reads before it has loaded any of the tools. */
+const INSTRUCTIONS = `Android emulators and connected Android devices, on a page that the person sees and can touch, and \
+that you can use too. When something is to be opened, tried or checked on Android, use these tools, and not adb with \
+screenshots, a script or the emulator's window.
+
+First call \`simulator\` with a \`device\`: it starts that one and shows it to the person. Without one it lists \
+those there are, and tells where \`adb\` is. Then \`act\` opens an app, a built .apk or an address, taps, types and swipes, several \
+steps in one call, and answers with what is on the screen. \`look\` only looks.
+
+Name the same \`device\` in each call. Others may be using those that run: take one that is off, unless the person \
+means one of them. \`adb\` is for what these tools do not do, such as permissions and logs.`;
+
 /** Starting one takes long, and shows the person nothing: that is for the tool that shows it. */
 function running(one: Known): Known & { serial: string } {
   if (one.serial !== undefined) return { ...one, serial: one.serial };
@@ -38,12 +50,10 @@ function running(one: Known): Known & { serial: string } {
 type Parts = { screens: Screens; agent: Agent; page: () => Promise<string> };
 
 export function androidServer({ screens, agent, page }: Parts): McpServer {
-  const server = new McpServer({
-    name: "android-simulator",
-    title: "Android simulator",
-    version,
-    icons: [LOGO],
-  });
+  const server = new McpServer(
+    { name: "android-simulator", title: "Android simulator", version, icons: [LOGO] },
+    { instructions: INSTRUCTIONS },
+  );
 
   server.registerResource("Android simulator", PAGE, { mimeType: HTML }, async () => ({
     contents: [
@@ -65,7 +75,7 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
   let current: string | undefined;
 
   async function meant(wanted: string | undefined): Promise<Known> {
-    const one = pick(await devices(), wanted, current);
+    const one = pick(await devices(), wanted);
     current = one.id;
     return one;
   }
@@ -75,15 +85,17 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
     {
       title: "Android simulator",
       description:
-        "Shows the person an Android emulator or a connected Android device that they can use, starting it if it is off, and lists those there are. To see and use it yourself: `look` and `act`. It also tells where `adb` is.",
+        "Shows the person an Android emulator or a connected Android device beside the chat, starting it if it is off, and lists those there are. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`. It also tells where `adb` is.",
       inputSchema: z.object({ device }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
     async (given) => {
       let news = "";
+      let shown = current;
       if (given.device !== undefined) {
         const one = await meant(given.device);
+        shown = one.id;
         if (!one.running && !(await start(one.id))) news = `${one.name} is still starting. Ask again in a while.\n`;
       }
       const all = await devices();
@@ -97,7 +109,7 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
         running,
         isReal,
       }));
-      const told: Devices = { devices: known, shown: current };
+      const told: Devices = { devices: known, shown };
       return answer(`${news}${lines.join("\n") || "There is no Android device"}\nadb: ${sdk().adb}`, told);
     },
   );
