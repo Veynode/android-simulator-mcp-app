@@ -1,6 +1,6 @@
 {
   "name": "@veynode/android-simulator-mcp-app",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "mcpName": "io.github.Veynode/android-simulator-mcp-app",
   "description": "An MCP App with the Android emulators and devices of this computer: see, touch, type, turn, record, and point out things to the agent",
   "keywords": [
