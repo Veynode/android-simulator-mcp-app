@@ -93,6 +93,17 @@ export class Drawing {
   }
 }
 
+/** So many pixels its longer side has. */
+const SMALL = 160;
+
+/** The screen as it is seen, small. */
+export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement): void {
+  const scale = SMALL / Math.max(screen.width, screen.height);
+  const [width, height] = [screen.width * scale, screen.height * scale];
+  Object.assign(small, { width, height });
+  small.getContext("2d")!.drawImage(screen, 0, 0, small.width, small.height);
+}
+
 /** The smallest of those at a place: the others are around it. */
 export function elementAt(elements: Element[], { x, y }: Point): Element | undefined {
   const at = elements.filter((one) => x >= one.x && x <= one.x + one.width && y >= one.y && y <= one.y + one.height);

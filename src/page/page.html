@@ -11,11 +11,9 @@
   </head>
   <body>
     <header>
-      <nav id="menus" aria-label="Device"></nav>
-      <div id="choices">
-        <button type="button" id="choice" aria-label="Device"></button>
-        <div id="zoom" role="group" aria-label="Zoom"></div>
-      </div>
+      <button type="button" id="choice" aria-label="Device"></button>
+      <nav id="menus" aria-label="Menus"></nav>
+      <div id="zoom" role="group" aria-label="Zoom"></div>
     </header>
     <main>
       <div id="room">
@@ -38,12 +36,22 @@
         <span id="label" hidden></span>
       </div>
       <div id="words" role="status">
+        <span id="busy" hidden></span>
         <p></p>
         <button type="button" hidden></button>
       </div>
     </main>
     <footer>
-      <div id="toast" role="status"></div>
+      <div id="over">
+        <div id="toast" role="status"></div>
+        <div id="captured" role="group" hidden>
+          <canvas aria-hidden="true"></canvas>
+          <p></p>
+          <button type="button" id="give">Add to the chat</button>
+          <button type="button" id="keep">Save to the computer</button>
+          <button type="button" id="drop" aria-label="Close" title="Close"></button>
+        </div>
+      </div>
       <div id="tools" role="toolbar" aria-label="Tools"></div>
     </footer>
     <script type="module">

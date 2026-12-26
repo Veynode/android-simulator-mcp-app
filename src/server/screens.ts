@@ -21,7 +21,7 @@ import { adb, devices, type Known, screenOf, shell, turnTo } from "./devices";
 import { elementsOf } from "./elements";
 import { type Door, openDoor } from "./door";
 import { Far } from "./far";
-import { newFile } from "./files";
+import { keep, newFile } from "./files";
 import { fromText } from "./from-page";
 import { Microphone } from "./microphone";
 import { profileOf } from "./packets";
@@ -198,7 +198,7 @@ export class Screens {
     for (const finger of data.fingers.values()) touch(data, { ...finger, touch: "up" });
     for (const code of data.keys) scrcpy?.say(control.key("up", code));
     const last: Promise<unknown>[] = [];
-    if (data.recording) last.push(stopRecording(page));
+    if (data.recording) last.push(stopRecording(page, true));
     if (data.letTurn && shown.isReal) last.push(shell(shown.serial, "settings put system accelerometer_rotation 1"));
     await Promise.allSettled(last);
     data.gone.abort();
@@ -276,7 +276,7 @@ function tell(page: Page, news: ToPage): void {
 async function tellScreen(page: Page): Promise<void> {
   // Without it the page takes the device for one of the usual size.
   const screen = await screenOf(page.data.shown.serial).catch(() => undefined);
-  if (screen) tell(page, { screen });
+  tell(page, { screen: screen ?? null });
 }
 
 /** What the person asked for: they hear when it does not work. */
@@ -314,6 +314,7 @@ function act(page: Page, said: FromPage): void {
     else keys.delete(said.code);
     void data.typing.press([control.key(said.key, said.code, said.held)]);
   } else if ("text" in said) void attempt(page, () => data.typing.write(said.text));
+  else if ("keep" in said) void attempt(page, async () => tell(page, { kept: await keep(said.keep) }));
   else if ("turn" in said) void attempt(page, () => turn(page, said.turn));
   else void attempt(page, () => deeds[said.do](page));
 }
@@ -351,7 +352,7 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     const { serial, name } = page.data.shown;
     const path = newFile("screenshot", name);
     await writeFile(path, await screenshot(serial));
-    tell(page, { saved: "screenshot", path });
+    tell(page, { captured: "screenshot", path });
   },
   record: async (page) => {
     const { data } = page;
@@ -365,12 +366,12 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
       data.isBeginning = false;
     }
     // The page has gone meanwhile.
-    if (data.gone.signal.aborted) return stopRecording(page);
+    if (data.gone.signal.aborted) return stopRecording(page, true);
     tell(page, { recording: true });
     // Older devices stop after three minutes.
     void data.recording.ended.then(() => attempt(page, () => stopRecording(page)));
   },
-  "stop-recording": stopRecording,
+  "stop-recording": (page) => stopRecording(page),
   elements: async (page) => {
     const { elements, app } = await elementsOf(page.data.shown.serial);
     tell(page, { elements, app });
@@ -433,14 +434,16 @@ function stopLasting(data: Watcher, name: "sound" | "microphone"): void {
   data[name] = undefined;
 }
 
-async function stopRecording(page: Page): Promise<void> {
+/** `isLeft`: nobody is there to be asked where it is to go. */
+async function stopRecording(page: Page, isLeft = false): Promise<void> {
   const { recording, shown } = page.data;
   if (!recording) return;
   page.data.recording = undefined;
   tell(page, { recording: false });
   const path = newFile("recording", shown.name);
   await recording.save(path);
-  tell(page, { saved: "recording", path });
+  if (isLeft) await keep(path);
+  else tell(page, { captured: "recording", path });
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
@@ -449,5 +452,5 @@ async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
   if (!Buffer.from(png.subarray(0, 4)).equals(PNG)) throw new Error("The drawing is no picture");
   const path = newFile("drawing", page.data.shown.name);
   await writeFile(path, png);
-  tell(page, { saved: "drawing", path });
+  tell(page, { captured: "drawing", path });
 }

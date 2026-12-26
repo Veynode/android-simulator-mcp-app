@@ -16,6 +16,7 @@ import {
   Video,
   ZoomIn,
   ZoomOut,
+  X,
 } from "lucide";
 
 const LENS: IconNode = [
@@ -35,6 +36,7 @@ const icons = {
   pencil: Pencil,
   stop: Square,
   clear: Trash2,
+  close: X,
   undo: Undo2,
   video: Video,
   in: ZoomIn,

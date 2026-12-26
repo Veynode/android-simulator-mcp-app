@@ -30,6 +30,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
       "shut-down",
     ]),
   }),
+  z.strictObject({ keep: z.string().max(4096) }),
   z.strictObject({ speak: z.base64().max(20_000) }),
   z.strictObject({ seen: whole }),
 ]);

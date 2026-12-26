@@ -68,18 +68,24 @@ export type FromPage =
   | { text: string }
   | { turn: Rotation }
   | { do: Deed }
+  /** Puts what was captured, and is there, where the person finds it. */
+  | { keep: string }
   /** Into the device's microphone, once that is on: 16 kHz, one channel, 16 bit, in base64. */
   | { speak: string }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
   | { seen: number };
 
 export type ToPage =
-  | { screen: Screen }
+  /** Null: it does not say. */
+  | { screen: Screen | null }
   | { recording: boolean }
   /** What the device plays comes here, and what the person says goes there. */
   | { sound: boolean }
   | { microphone: boolean }
-  | { saved: "screenshot" | "recording" | "drawing"; path: string }
+  /** A drawing, or what the person asked for and has not kept yet. */
+  | { captured: "screenshot" | "recording" | "drawing"; path: string }
+  /** It is where the person finds it. */
+  | { kept: string }
   | { elements: Element[]; app: string }
   | { failed: string };
 

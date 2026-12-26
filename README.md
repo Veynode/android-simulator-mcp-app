@@ -51,7 +51,7 @@ Then ask the agent to show you the simulator. [These programs](https://modelcont
 - **Edit** and **Device** menus: undo, copy and paste with the computer's clipboard, notifications, rotate, light or dark, shut down.
 - **Sound** in the **Device** menu plays here what the device plays, which is silent itself meanwhile. **Speak into its microphone** gives its apps your voice in place of what is around it, for as long as it is on.
 - **A real device's own screen** can be turned off and on in the **Device** menu, while you go on using it here. It is dark then, not locked: its button turns the screen on, for anybody. When you leave, or the connection breaks off, the screen comes on again. While you watch a device that is on a cable or a charger it does not fall asleep; one without does after its usual time, if nobody touches it.
-- **Screenshot and recording**: saved on the desktop, or in the folder that `SIMULATOR_FILES` names.
+- **Screenshot and recording**: what you took is shown small above the tools. Add it to the chat, so that the agent can look at it, or save it on the computer: in Downloads, or in the folder that `SIMULATOR_FILES` names. What you do neither with stays in a temporary folder, which the system clears.
 - **Pointer**: choose a button or a text on the screen, and the agent is told which one it is.
 - **Pencil**: draw on the screen, and the agent is told where the picture is.
 
