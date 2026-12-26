@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { noSdk } from "./missing";
 import { EXE, which } from "./run";
 
 /** Where Android Studio and Homebrew put the SDK. */
@@ -23,6 +24,6 @@ export function sdk(): Sdk {
   const find = (path: string) =>
     roots.flatMap((root) => (root ? [join(root, path + EXE)] : [])).find((file) => existsSync(file));
   const adb = inPath ?? find("platform-tools/adb");
-  if (!adb) throw new Error("There is no Android SDK on this computer. Android Studio installs it.");
+  if (!adb) throw noSdk();
   return { adb, emulator: find("emulator/emulator") ?? which("emulator") };
 }

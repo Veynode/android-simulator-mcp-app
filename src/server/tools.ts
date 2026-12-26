@@ -6,6 +6,7 @@ import { type Agent, STEP } from "./agent";
 import { devices, type Known, pick, start } from "./devices";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
+import { MissingError, noDevice } from "./missing";
 import type { Screens } from "./screens";
 import { sdk } from "./sdk";
 
@@ -28,6 +29,15 @@ const answer = (text: string, told: object): CallToolResult => ({
   content: [{ type: "text", text }],
   structuredContent: { ...told },
 });
+
+/** Not as an error: a host may keep what else it tells from the page. */
+const orMissing =
+  <Given>(none: Devices, tool: (given: Given) => Promise<CallToolResult>) =>
+  (given: Given): Promise<CallToolResult> =>
+    tool(given).catch((error: unknown) => {
+      if (!(error instanceof MissingError)) throw error;
+      return answer(error.message, { ...none, missing: error.missing });
+    });
 
 /** What an agent reads before it has loaded any of the tools. */
 const INSTRUCTIONS = `Android emulators and connected Android devices, on a page that the person sees and can touch, and \
@@ -90,9 +100,10 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
-    async (given) => {
+    orMissing({ devices: [] }, async (given) => {
       let news = "";
       let shown = current;
+      if ((await devices()).length === 0) throw noDevice(sdk().adb);
       if (given.device !== undefined) {
         const one = await meant(given.device);
         shown = one.id;
@@ -110,8 +121,8 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
         isReal,
       }));
       const told: Devices = { devices: known, shown };
-      return answer(`${news}${lines.join("\n") || "There is no Android device"}\nadb: ${sdk().adb}`, told);
-    },
+      return answer(`${news}${lines.join("\n")}\nadb: ${sdk().adb}`, told);
+    }),
   );
 
   const said = ({ text, picture: jpeg, failed }: Awaited<ReturnType<Agent["act"]>>): CallToolResult => ({

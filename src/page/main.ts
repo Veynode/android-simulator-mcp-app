@@ -4,6 +4,7 @@ import {
   type Devices,
   type Element,
   KEY,
+  type Missing,
   type Rotation,
   type Screen,
   type Started,
@@ -11,7 +12,7 @@ import {
   type Watch,
 } from "../messages";
 import { Device, type Zoom } from "./device";
-import { call, connect, note, notify } from "./host";
+import { call, connect, note, notify, putInChat } from "./host";
 import { type Icon, icon } from "./icons";
 import { listen, placeOf } from "./input";
 import { messageOf as messageOfKey } from "./keys";
@@ -27,6 +28,8 @@ const LOOK_MS = 700;
 /** A connection that was lost is tried again this often, and so long after the last time. */
 const TRIES = 10;
 const TRY_MS = 1500;
+/** What is missing is looked for this often: an installation takes minutes. */
+const MISSING_MS = 5000;
 /** The first picture waits at most so long to hear how large the device is, or it would change its size at once. */
 const KNOWN_MS = 2500;
 
@@ -34,7 +37,9 @@ const one = <Kind extends HTMLElement>(selector: string) => document.querySelect
 const root = document.documentElement;
 const canvas = one<HTMLCanvasElement>("#screen canvas");
 const words = one("#words");
-const again = one<HTMLButtonElement>("#words button");
+const again = one<HTMLButtonElement>("#again");
+/** Has the agent do something about it. */
+const help = one<HTMLButtonElement>("#help");
 const choice = one<HTMLButtonElement>("#choice");
 const picked = one("#picked");
 const field = one<HTMLTextAreaElement>("#screen textarea");
@@ -111,6 +116,7 @@ function tell(text: string, action?: string): void {
   one("#words p").textContent = text;
   again.hidden = action === undefined;
   again.textContent = action ?? "";
+  help.hidden = true;
   showTools();
 }
 
@@ -190,11 +196,7 @@ async function show(): Promise<void> {
     const wanted = chosen?.id ?? told.shown;
     chosen = devices.find(({ id }) => id === wanted) ?? devices.find(({ running }) => running);
     showChoice();
-    if (devices.length === 0)
-      return say(
-        "There is no Android emulator, and no device is connected. Android Studio makes emulators.",
-        "Look again",
-      );
+    if (told.missing) return sayMissing(told.missing);
     if (!chosen) return say("No Android emulator is running. Choose one above to start it.", "Look again");
     if (!chosen.running) {
       wait(`Starting ${chosen.name}…`);
@@ -243,6 +245,27 @@ async function show(): Promise<void> {
   } catch (error) {
     if (mine === attempt) tryAgain(messageOf(error));
   }
+}
+
+/** What has to be installed first. It is looked for again and again, and shown once it is there. */
+function sayMissing({ what, ask: prompt }: Missing): void {
+  say(what, prompt === undefined ? undefined : "Look again");
+  help.hidden = prompt === undefined;
+  help.onclick = () => {
+    putInChat(prompt!).then(toast, (error) => toast(messageOf(error)));
+  };
+  if (prompt !== undefined) lookLater(what);
+}
+
+function lookLater(what: string): void {
+  const mine = attempt;
+  setTimeout(async () => {
+    if (mine !== attempt) return;
+    const told = await call<Devices>("simulator").catch(() => undefined);
+    if (mine !== attempt) return;
+    if (!told || told.missing?.what === what) lookLater(what);
+    else void show();
+  }, MISSING_MS);
 }
 
 /** By itself, while a connection that was there may come back: a phone loses it whenever it sleeps. */

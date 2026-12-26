@@ -3,7 +3,9 @@
 /** `id` is the same whether it runs or not. `isReal`: no emulator, but a phone or a tablet that is connected. */
 export type Device = { id: string; name: string; system: string; running: boolean; isReal: boolean };
 /** What the tool `simulator` answers, those that run first. `shown`: the one that the agent or the page used last. */
-export type Devices = { devices: Device[]; shown?: string | undefined };
+export type Devices = { devices: Device[]; shown?: string | undefined; missing?: Missing | undefined };
+/** What this computer has not, without which nothing can be shown. `ask`: what the person can have the agent do. */
+export type Missing = { what: string; ask?: string | undefined };
 /**
  * What the tool `watch` answers: where the screen comes from. The ticket is good for one page, and only for a short
  * time: at the address, or else for the tools `hear` and `say`.

@@ -11,7 +11,7 @@ An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that show
 
 ## Install
 
-It needs [Node.js](https://nodejs.org) 22 or newer, and Android's SDK with `platform-tools` and, for emulators, `emulator` and a device made in Android Studio or with `avdmanager`. The SDK is found where Android Studio or Homebrew puts it, or through `ANDROID_HOME`.
+It needs [Node.js](https://nodejs.org) 22 or newer, and Android's SDK with `platform-tools` and, for emulators, `emulator` and a device made in Android Studio or with `avdmanager`. The SDK is found where Android Studio or Homebrew puts it, or through `ANDROID_HOME`. If something of the SDK is missing, the App says what, and **Ask the agent to set it up** puts the request for it into the chat.
 
 [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=android-simulator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkB2ZXlub2RlL2FuZHJvaWQtc2ltdWxhdG9yLW1jcC1hcHBAbGF0ZXN0Il19) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF)](https://insiders.vscode.dev/redirect/mcp/install?name=android-simulator&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40veynode%2Fandroid-simulator-mcp-app%40latest%22%5D%7D)
 
