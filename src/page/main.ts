@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 import { Aim } from "./aim";
 import { Device } from "./device";
-import { call, connect, note, notify, putInChat } from "./host";
+import { call, connect, LateError, note, notify, putInChat } from "./host";
 import { listen, placeOf } from "./input";
 import { messageOf as messageOfKey } from "./keys";
 import { describe, Drawing, drawSmall, elementAt } from "./marks";
@@ -29,6 +29,10 @@ const LOOK_MS = 700;
 /** A connection that was lost is tried again this often, and so long after the last time. */
 const TRIES = 10;
 const TRY_MS = 1500;
+/** With no picture for so long it is tried once more, and then the person hears of it. */
+const PICTURE_MS = 20_000;
+/** A cold emulator takes minutes, of which the server waits for a part each time. */
+const START_MS = 60_000;
 /** At once, but not again so soon after that. */
 const QUICK_MS = 5000;
 /** What the server says when nothing went wrong with it. */
@@ -62,7 +66,7 @@ let attempt = 0;
 /** Whose last picture is on the canvas. */
 let seen: string | undefined;
 /** How often a connection that was lost is still tried. */
-let tries = 0;
+let tries = 1;
 let triedAt = -Infinity;
 /** Only when the person wants to see it: not one that was shut down, because its page is scrolled into sight. */
 let mayStart = true;
@@ -221,7 +225,7 @@ async function show(): Promise<void> {
     if (!chosen.running) {
       if (!mayStart) return say({ kind: "off", title: "The emulator was shut down", action: "Start again" });
       wait(`Starting ${chosen.name}…`);
-      while (!(await call<Started>("start", { id: chosen.id })).isReady) if (mine !== attempt) return;
+      while (!(await call<Started>("start", { id: chosen.id }, START_MS)).isReady) if (mine !== attempt) return;
       if (mine !== attempt) return;
       const running = { ...chosen, running: true };
       set({ chosen: running, devices: devices.map((one) => (one === chosen ? running : one)) });
@@ -266,7 +270,7 @@ async function show(): Promise<void> {
           isAway = true;
           return wait("Connecting…");
         }
-        if (isLost) tryAgain(why);
+        if (isLost) tryAgain(new Error(why));
         else {
           const action = chosen.isReal ? "Try again" : "Start again";
           const title = `The connection to the ${chosen.isReal ? "device" : "emulator"} broke off`;
@@ -276,8 +280,13 @@ async function show(): Promise<void> {
       },
     });
     set({ isConnected: true });
+    setTimeout(() => {
+      if (mine !== attempt || isSeen) return;
+      stop();
+      tryAgain(new LateError("No picture comes from the device. The computer may be very busy"));
+    }, PICTURE_MS);
   } catch (error) {
-    if (mine === attempt) tryAgain(messageOf(error));
+    if (mine === attempt) tryAgain(error);
   }
 }
 
@@ -299,8 +308,11 @@ function lookLater(what: string): void {
 }
 
 /** By itself, while a connection that was there may come back: a phone loses it whenever it sleeps. */
-function tryAgain(why: string): void {
-  if (tries === 0) return say({ kind: "failed", title: "The device cannot be shown", text: why, action: "Try again" });
+function tryAgain(why: unknown): void {
+  // Each time took long already.
+  if (why instanceof LateError) tries = Math.min(tries, 1);
+  const text = messageOf(why);
+  if (tries === 0) return say({ kind: "failed", title: "The device cannot be shown", text, action: "Try again" });
   tries--;
   wait("Connecting…");
   const mine = attempt;
@@ -404,7 +416,7 @@ const actions: Actions = {
     );
   },
   look() {
-    tries = 0;
+    tries = 1;
     mayStart = true;
     void show();
   },
