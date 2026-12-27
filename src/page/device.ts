@@ -34,7 +34,8 @@ type Size = { width: number; height: number };
 /** The device on the page: its frame, its size and its turn. */
 export class Device {
   readonly #send: (message: FromPage) => void;
-  readonly #onZoom: (zoom: Zoom, scale: number) => void;
+  /** `longest`: of the screen, its longer side as it is seen. */
+  readonly #onZoom: (zoom: Zoom, scale: number, longest: number) => void;
   #screen: Screen | undefined;
   #size: Size = { width: 1, height: 1 };
   /** As it is drawn: the picture may be there before the news of its turn. */
@@ -46,7 +47,7 @@ export class Device {
   /** Without its frame there is only the screen. */
   framed = true;
 
-  constructor(send: (message: FromPage) => void, onZoom: (zoom: Zoom, scale: number) => void) {
+  constructor(send: (message: FromPage) => void, onZoom: (zoom: Zoom, scale: number, longest: number) => void) {
     this.#send = send;
     this.#onZoom = onZoom;
     new ResizeObserver(() => this.#fit()).observe(main);
@@ -136,7 +137,8 @@ export class Device {
     main.style.overflow = this.zoom === "fit" ? "hidden" : "";
     room.style.width = `${width * this.scale + 2 * MARGIN}px`;
     room.style.height = `${height * this.scale + 2 * MARGIN}px`;
-    this.#onZoom(this.zoom, this.scale);
+    const { width: across = 0, height: down = 0 } = this.#screen ?? {};
+    this.#onZoom(this.zoom, this.scale, Math.max(across, down) * this.scale);
   }
 
   #key({ name, code, from, length }: (typeof KEYS)[number], rotation: Rotation): HTMLButtonElement {

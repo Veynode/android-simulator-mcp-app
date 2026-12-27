@@ -5,6 +5,9 @@ import type { FromPage } from "../messages";
 // A finger may leave the picture, and has to be lifted there too.
 const part = z.number();
 const whole = z.int32().min(0);
+/** Of the pictures that a page wants, their longer side. */
+export const LONGEST = z.int32().min(160).max(8192);
+
 const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ touch: z.enum(["down", "move", "up"]), finger: whole, x: part, y: part }),
   z.strictObject({ scroll: z.strictObject({ x: part, y: part, across: z.number(), down: z.number() }) }),
@@ -33,6 +36,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ keep: z.string().max(4096) }),
   z.strictObject({ speak: z.base64().max(20_000) }),
   z.strictObject({ seen: whole }),
+  z.strictObject({ longest: LONGEST }),
 ]);
 
 /** What a page says, or nothing if it is none of what it can say: some of it becomes a command on the device. */

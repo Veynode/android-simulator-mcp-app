@@ -121,13 +121,12 @@ test("a page that cannot connect here gets the same by way of its host", async (
   const { screens, told, until, hasEnded } = setup();
   const { ticket } = await screens.ticket(SHOWN);
   const units: number[] = [];
-  const take = async (count: number, seen = 0) => {
-    for (; units.length < count; seen = 0)
-      for (const unit of (await screens.hear(ticket, seen)).units) units.push(Buffer.from(unit, "base64")[0]!);
-  };
-  await take(9);
-  expect(units).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3]);
-  await take(17, 8);
+  for (let told = 0; units.length < 17;) {
+    const seen = units.length - told;
+    told = units.length;
+    for (const unit of (await screens.hear(ticket, seen)).units) units.push(Buffer.from(unit, "base64")[0]!);
+  }
+  expect(units.slice(0, 9)).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3]);
   // Letters that no key writes are pasted, and what comes after them waits for that.
   const finger = { finger: 0, x: 0.5, y: 0.5 };
   const said: FromPage[] = [
@@ -143,4 +142,40 @@ test("a page that cannot connect here gets the same by way of its host", async (
   await until(hasEnded);
   expect(told.at(-1)!.slice(0, 2)).toEqual([2, 1]);
   expect(() => screens.hear(ticket, 0)).toThrow("has left");
+});
+
+test("a page that is somewhere else gets pictures of the size it needs, and larger ones once it needs those", async () => {
+  const sizes: (number | undefined)[] = [];
+  const closed: number[] = [];
+  const start = (_serial: string, _signal: AbortSignal, longest?: number) => {
+    const nth = sizes.push(longest);
+    const ended = Promise.withResolvers<void>();
+    async function* packets(): AsyncGenerator<Packet> {
+      yield { picture: Uint8Array.of(nth), isKey: true };
+      await ended.promise;
+    }
+    const close = () => {
+      closed.push(nth);
+      ended.resolve();
+    };
+    return Promise.resolve({ packets, close, say: () => {}, text: () => Promise.resolve("") });
+  };
+  const screens = new Screens(start);
+  closing.push(() => screens.close());
+  const { ticket } = await screens.ticket({ ...SHOWN, longest: 960 });
+  const pictures: number[] = [];
+  const take = async (count: number) => {
+    while (pictures.length < count)
+      for (const unit of (await screens.hear(ticket, 0)).units) pictures.push(Buffer.from(unit, "base64").at(-1)!);
+  };
+  await take(1);
+  const say = (number: number, longest: number) =>
+    screens.say({ ticket, number, said: [{ at: 0, said: { longest } }] });
+  // It is as large already.
+  await say(1, 800);
+  await say(2, 4000);
+  await take(2);
+  expect(pictures).toEqual([1, 2]);
+  expect(sizes).toEqual([960, 1600]);
+  expect(closed).toEqual([1]);
 });

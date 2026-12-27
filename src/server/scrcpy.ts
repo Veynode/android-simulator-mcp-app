@@ -15,14 +15,19 @@ import { sdk } from "./sdk";
 const VERSION = "5.0.1";
 const SERVER = fileURLToPath(new URL(`../../vendor/scrcpy-server-v${VERSION}`, import.meta.url));
 /** The longer side of the picture. An emulator makes the video without help of the graphics card: more is less smooth. */
-const LONGEST = 1600;
+export const LONGEST = 1600;
+/** Bits in a second, for a page that is on a phone or on another computer. It is enough for its smaller pictures. */
+const FAR_RATE = 4_000_000;
+/** Nothing is lost on the way there, and a picture that stands by itself is large. So many seconds are between two. */
+const FAR_KEYS_S = 60;
 const TRIES = 200;
 const TRY_MS = 50;
 const COPY_MS = 1500;
 
 const awake = new Awake();
 
-type Options = { signal?: AbortSignal | undefined; hasVideo?: boolean };
+/** `longest`: the longer side of the picture, for a page that is somewhere else. */
+type Options = { signal?: AbortSignal | undefined; hasVideo?: boolean; longest?: number | undefined };
 
 /** Starts scrcpy's server on a device, and gives the first of the connections it takes. `connect` makes the next. */
 async function launch(serial: string, wanted: string[], signal?: AbortSignal) {
@@ -103,8 +108,12 @@ export class Scrcpy {
    * Without the video there is only the way for touches and keys, which are counted in the screen's pixels then. With it
    * a device that is on a cable or a charger does not fall asleep.
    */
-  static async start(serial: string, { signal, hasVideo = true }: Options = {}): Promise<Scrcpy> {
-    const video = hasVideo ? [`max_size=${LONGEST}`, "max_fps=60"] : ["video=false", "send_device_meta=false"];
+  static async start(serial: string, { signal, hasVideo = true, longest }: Options = {}): Promise<Scrcpy> {
+    const video = hasVideo
+      ? [`max_size=${Math.min(LONGEST, longest ?? LONGEST)}`, "max_fps=60"]
+      : ["video=false", "send_device_meta=false"];
+    if (hasVideo && longest !== undefined)
+      video.push(`video_bit_rate=${FAR_RATE}`, `video_codec_options=i-frame-interval:int=${FAR_KEYS_S}`);
     // What is copied on a device stays there, until the person copies it with the menu.
     const options = ["audio=false", ...video, "clipboard_autosync=false"];
     const { child, socket, connect: more } = await launch(serial, options, signal);

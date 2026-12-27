@@ -13,14 +13,14 @@ const given = new Set<string>();
  * Where a new file goes. The agent can read it there, but the system clears that folder by and by: `keep` is for
  * what the person wants to have.
  */
-export function newFile(kind: keyof typeof TITLES, device: string, now = new Date()): string {
+export function newFile(kind: keyof typeof TITLES, device: string, now = new Date(), end = ENDS[kind]): string {
   const folder = join(tmpdir(), "android-simulator-captures");
   mkdirSync(folder, { recursive: true });
   const two = (number: number) => String(number).padStart(2, "0");
   const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(two).join("-");
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(".");
   const name = `${TITLES[kind]} - ${device.replaceAll(/[\\/:*?"<>|]/g, "-")} - ${date} at ${time}`;
-  const path = (nth: number) => join(folder, `${name}${nth > 1 ? ` (${nth})` : ""}.${ENDS[kind]}`);
+  const path = (nth: number) => join(folder, `${name}${nth > 1 ? ` (${nth})` : ""}.${end}`);
   let nth = 1;
   while (existsSync(path(nth)) || given.has(path(nth))) nth++;
   given.add(path(nth));

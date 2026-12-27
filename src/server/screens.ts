@@ -23,27 +23,36 @@ import { type Door, openDoor } from "./door";
 import { Far } from "./far";
 import { keep, newFile } from "./files";
 import { fromText } from "./from-page";
+import { Latest } from "./latest";
 import { Microphone } from "./microphone";
 import { profileOf } from "./packets";
 import { recordOn, type Recording } from "./recording";
 import { runForBytes } from "./run";
-import { Scrcpy, soundOf } from "./scrcpy";
+import { LONGEST, Scrcpy, soundOf } from "./scrcpy";
 import { sdk } from "./sdk";
 import { onDevice, Typing } from "./typing";
 
 /** So long a page has to connect. */
 const TICKET_MS = 30_000;
-/** So many pictures are on their way to a page at most. */
+/** So many pictures are on their way to a page on this computer at most. */
 const AHEAD = 8;
 
+const SHUT_DOWN = "The emulator was shut down";
 const END_TRIES = 3;
 const END_MS = 700;
 
-export type Shown = Pick<Known, "id" | "name" | "isReal"> & { serial: string };
+/** `longest`: as a page says it later, when it needs larger pictures. */
+export type Shown = Pick<Known, "id" | "name" | "isReal"> & { serial: string; longest?: number | undefined };
 export type Watcher = {
   shown: Shown;
   gone: AbortController;
   scrcpy?: Awaited<ReturnType<Start>>;
+  /** The longer side of its pictures, for a page that is somewhere else, and the one that takes its place with others. */
+  longest?: number | undefined;
+  larger?: Promise<Awaited<ReturnType<Start>> | undefined> | undefined;
+  enlarge?: (longest: number) => void;
+  /** The device's own screen is off, which lasts as long as its scrcpy. */
+  isDark?: boolean;
   /** Of the video, which touches are counted in. */
   size: { width: number; height: number };
   /** Fingers that are down, and keys that are. */
@@ -51,6 +60,7 @@ export type Watcher = {
   keys: Set<number>;
   /** That the person had let the device turn by itself, before it was turned here. */
   letTurn?: boolean;
+  turning?: Latest<Rotation>;
   recording?: Recording | undefined;
   isBeginning?: boolean;
   /** Ends what is heard, and what is spoken into. */
@@ -62,10 +72,16 @@ export type Watcher = {
   more?: (() => void) | undefined;
   typing: Typing;
 };
-type Start = (serial: string, signal: AbortSignal) => Promise<Pick<Scrcpy, "packets" | "say" | "text" | "close">>;
+type Start = (
+  serial: string,
+  signal: AbortSignal,
+  longest?: number,
+) => Promise<Pick<Scrcpy, "packets" | "say" | "text" | "close">>;
 /** One that watches: on a connection of its own, or by way of its host. */
 export type Page = {
   readonly data: Watcher;
+  /** So many pictures are on their way to it at most. */
+  readonly most: number;
   send: (news: string) => unknown;
   sendBinary: (unit: Uint8Array) => unknown;
   close: (code?: number, why?: string) => void;
@@ -96,8 +112,12 @@ export class Screens {
   readonly #start: Start;
   readonly #typesOn: typeof onDevice;
   #door: Promise<Door> | undefined;
+  onShutDown?: (id: string) => void;
 
-  constructor(start: Start = (serial, signal) => Scrcpy.start(serial, { signal }), typesOn = onDevice) {
+  constructor(
+    start: Start = (serial, signal, longest) => Scrcpy.start(serial, { signal, longest }),
+    typesOn = onDevice,
+  ) {
     this.#start = start;
     this.#typesOn = typesOn;
   }
@@ -177,6 +197,7 @@ export class Screens {
   #enter(shown: Shown, socket: WebSocket): void {
     const page: Page = {
       data: watcherOf(shown, this.#typesOn),
+      most: AHEAD,
       send: (news) => socket.send(news),
       sendBinary: (unit) => socket.send(unit),
       close: (code, why) => socket.close(code, why),
@@ -199,6 +220,8 @@ export class Screens {
     for (const code of data.keys) scrcpy?.say(control.key("up", code));
     const last: Promise<unknown>[] = [];
     if (data.recording) last.push(stopRecording(page, true));
+    // Else it could still write over what is put back here.
+    await data.turning?.stop();
     if (data.letTurn && shown.isReal) last.push(shell(shown.serial, "settings put system accelerometer_rotation 1"));
     await Promise.allSettled(last);
     data.gone.abort();
@@ -220,40 +243,86 @@ export class Screens {
       );
     void tellScreen(page);
     try {
-      const scrcpy = await this.#start(serial, signal);
-      if (signal.aborted) return scrcpy.close();
-      data.scrcpy = scrcpy;
-      let config: Uint8Array = new Uint8Array();
-      for await (const packet of scrcpy.packets()) {
-        if ("size" in packet) {
-          data.size = packet.size;
-          // It begins anew, so nothing of before is waited for.
-          void tellScreen(page);
-        } else if ("config" in packet) {
-          ({ config } = packet);
-          page.sendBinary(Buffer.concat([Buffer.of(UNIT.description), profileOf(config)]));
-        } else {
-          hasVideo = true;
-          const { picture, isKey } = packet;
-          // A picture that others are made from comes with what the decoder has to know.
-          page.sendBinary(
-            isKey
-              ? Buffer.concat([Buffer.of(UNIT.key), config, picture])
-              : Buffer.concat([Buffer.of(UNIT.delta), picture]),
-          );
-          if (++data.ahead >= AHEAD) await new Promise<void>((go) => (data.more = go));
-        }
-        signal.throwIfAborted();
+      if (page instanceof Far) data.longest = Math.min(LONGEST, data.shown.longest ?? LONGEST);
+      const start = (longest?: number) => this.#start(serial, signal, longest);
+      if (page instanceof Far) data.enlarge = (longest) => enlarge(data, longest, start);
+      let scrcpy = await start(data.longest);
+      for (;;) {
+        if (signal.aborted) return scrcpy.close();
+        data.scrcpy = scrcpy;
+        await this.#play(page, scrcpy, () => (hasVideo = true)).catch((error: unknown) => {
+          if (!data.larger) throw error;
+        });
+        const larger = await data.larger;
+        data.larger = undefined;
+        if (!larger) throw new Error("The video has ended");
+        scrcpy = larger;
       }
-      throw new Error("The video has ended");
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
-      const why = Buffer.from(data.scrcpy ? await endOf(data.shown) : messageOf(error));
+      const reason = data.scrcpy ? await endOf(data.shown) : messageOf(error);
+      if (reason === SHUT_DOWN) this.onShutDown?.(data.shown.id);
+      const why = Buffer.from(reason);
       // There is no room for more than 123 bytes, and a letter that is cut becomes three.
       page.close(1011, why.subarray(0, 120).toString());
     }
   }
+
+  /** Until its video ends. */
+  async #play(page: Page, scrcpy: Awaited<ReturnType<Start>>, onVideo: () => void): Promise<void> {
+    const { data } = page;
+    let config: Uint8Array = new Uint8Array();
+    for await (const packet of scrcpy.packets()) {
+      if ("size" in packet) {
+        data.size = packet.size;
+        // It begins anew, so nothing of before is waited for.
+        void tellScreen(page);
+      } else if ("config" in packet) {
+        ({ config } = packet);
+        page.sendBinary(Buffer.concat([Buffer.of(UNIT.description), profileOf(config)]));
+      } else {
+        onVideo();
+        const { picture, isKey } = packet;
+        // A picture that others are made from comes with what the decoder has to know.
+        page.sendBinary(
+          isKey
+            ? Buffer.concat([Buffer.of(UNIT.key), config, picture])
+            : Buffer.concat([Buffer.of(UNIT.delta), picture]),
+        );
+        if (++data.ahead >= page.most) await new Promise<void>((go) => (data.more = go));
+      }
+      data.gone.signal.throwIfAborted();
+    }
+  }
+}
+
+/** With pictures that are larger. scrcpy cannot change that, so another one takes its place once it is there. */
+function enlarge(data: Watcher, longest: number, start: (longest: number) => ReturnType<Start>): void {
+  const wanted = Math.min(LONGEST, longest);
+  // The device's own screen would go on again, which the person has turned off.
+  if (wanted <= (data.longest ?? LONGEST) || data.larger || !data.scrcpy || data.isDark) return;
+  const { signal } = data.gone;
+  data.larger = start(wanted).then(
+    (larger) => {
+      if (signal.aborted || data.isDark) {
+        larger.close();
+        data.larger = undefined;
+        return undefined;
+      }
+      for (const finger of data.fingers.values()) touch(data, { ...finger, touch: "up" });
+      data.longest = wanted;
+      data.scrcpy?.close();
+      // It may be waiting for the page.
+      data.more?.();
+      return larger;
+    },
+    (error: unknown) => {
+      console.error(error);
+      data.larger = undefined;
+      return undefined;
+    },
+  );
 }
 
 /** Why the screen of one that was shown has ended. */
@@ -264,7 +333,7 @@ async function endOf({ id, isReal }: Shown): Promise<string> {
     const all = await devices().catch(() => []);
     if (all.some((one) => one.id === id && one.running)) return "The connection to the device broke off";
   }
-  return isReal ? "The device is not connected any more" : "The emulator was shut down";
+  return isReal ? "The device is not connected any more" : SHUT_DOWN;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -291,7 +360,8 @@ async function attempt(page: Page, work: () => Promise<unknown>): Promise<void> 
 /** Answers when what comes next may be done. What is typed keeps its order by itself, and all else waits for it. */
 function hear(page: Page, said: FromPage): Promise<unknown> | void {
   const { typing, gone } = page.data;
-  if (!typing.busy || "seen" in said || "speak" in said || "text" in said || "key" in said) return act(page, said);
+  if (!typing.busy || "seen" in said || "longest" in said || "speak" in said || "text" in said || "key" in said)
+    return act(page, said);
   return typing.busy.then(() => gone.signal.aborted || act(page, said));
 }
 
@@ -300,11 +370,12 @@ function act(page: Page, said: FromPage): void {
   const { scrcpy, keys } = data;
   if ("seen" in said) {
     data.ahead = Math.max(0, data.ahead - said.seen);
-    if (data.ahead < AHEAD) {
+    if (data.ahead < page.most) {
       data.more?.();
       data.more = undefined;
     }
-  } else if ("speak" in said) data.speak?.(said.speak);
+  } else if ("longest" in said) data.enlarge?.(said.longest);
+  else if ("speak" in said) data.speak?.(said.speak);
   else if ("touch" in said) touch(data, said);
   else if ("scroll" in said) {
     const { x, y, across, down } = said.scroll;
@@ -315,7 +386,7 @@ function act(page: Page, said: FromPage): void {
     void data.typing.press([control.key(said.key, said.code, said.held)]);
   } else if ("text" in said) void attempt(page, () => data.typing.write(said.text));
   else if ("keep" in said) void attempt(page, async () => tell(page, { kept: await keep(said.keep) }));
-  else if ("turn" in said) void attempt(page, () => turn(page, said.turn));
+  else if ("turn" in said) void attempt(page, async () => (page.data.turning ??= turning(page)).do(said.turn));
   else void attempt(page, () => deeds[said.do](page));
 }
 
@@ -327,13 +398,17 @@ function touch(watcher: Watcher, said: Touch): void {
 
 const screenshot = (serial: string) => runForBytes([sdk().adb, "-s", serial, "exec-out", "screencap", "-p"]);
 
-async function turn(page: Page, to: Rotation): Promise<void> {
+function turning(page: Page): Latest<Rotation> {
   const { data } = page;
   const { serial } = data.shown;
-  data.letTurn ??= (await shell(serial, "settings get system accelerometer_rotation")).trim() === "1";
-  const hasTurned = await turnTo(serial, to);
-  await tellScreen(page);
-  if (!hasTurned) tell(page, { failed: "What is open does not turn" });
+  return new Latest(async (to, isWanted) => {
+    data.letTurn ??= (await shell(serial, "settings get system accelerometer_rotation")).trim() === "1";
+    if (!isWanted()) return;
+    const hasTurned = await turnTo(serial, to, isWanted);
+    if (!isWanted()) return;
+    await tellScreen(page);
+    if (!hasTurned) tell(page, { failed: "What is open does not turn" });
+  });
 }
 
 const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
@@ -397,8 +472,14 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     }),
   "no-microphone": async ({ data }) => stopLasting(data, "microphone"),
   // When the page leaves, scrcpy turns it on again: nobody finds the device dark and unlocked.
-  "screen-off": async ({ data }) => data.scrcpy?.say(control.ownScreen(false)),
-  "screen-on": async ({ data }) => data.scrcpy?.say(control.ownScreen(true)),
+  "screen-off": async ({ data }) => {
+    data.isDark = true;
+    data.scrcpy?.say(control.ownScreen(false));
+  },
+  "screen-on": async ({ data }) => {
+    data.isDark = false;
+    data.scrcpy?.say(control.ownScreen(true));
+  },
   "shut-down": async ({ data }) => {
     if (!data.shown.isReal) await adb(data.shown.serial, "emu", "kill");
   },
@@ -447,10 +528,14 @@ async function stopRecording(page: Page, isLeft = false): Promise<void> {
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
-async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
-  if (!Buffer.from(png.subarray(0, 4)).equals(PNG)) throw new Error("The drawing is no picture");
-  const path = newFile("drawing", page.data.shown.name);
-  await writeFile(path, png);
+async function keepDrawing(page: Page, picture: Uint8Array): Promise<void> {
+  const begins = (kind: Buffer) => kind.equals(picture.subarray(0, kind.length));
+  // From somewhere else it comes as a JPEG, which is much smaller.
+  const isJpeg = begins(JPEG);
+  if (!isJpeg && !begins(PNG)) throw new Error("The drawing is no picture");
+  const path = newFile("drawing", page.data.shown.name, new Date(), isJpeg ? "jpg" : "png");
+  await writeFile(path, picture);
   tell(page, { captured: "drawing", path });
 }

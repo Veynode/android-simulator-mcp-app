@@ -66,7 +66,7 @@ page (sandboxed frame) ── MCP, through the host ──▶ server ──▶ a
 
 - `src/main.ts` builds the page into one HTML text and serves MCP over stdio.
 - `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what an agent does, `screens.ts` the WebSocket, `scrcpy.ts` starts scrcpy's server on the device, `awake.ts` keeps it from falling asleep, `typing.ts` and `keyboard.ts` write on it, `packets.ts` and `control.ts` speak its protocol, `microphone.ts` gives the device a voice, `elements.ts` reads what is on the screen.
-- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `sound.ts` what is heard and spoken, `input.ts` touches and keys, `marks.ts` choosing and drawing.
+- `src/page/`: `view/` draws the rows around the device with React and [shadcn/ui](https://ui.shadcn.com), whose components are in `components/ui/`, from what `store.ts` holds. The device itself is plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `sound.ts` what is heard and spoken, `input.ts` touches and keys, `marks.ts` choosing and drawing.
 - `src/messages.ts`: what the two say to each other.
 
 The WebSocket takes a page only with a ticket that it got through its host, and each ticket once: any other page in a browser could reach the port too.

@@ -1,9 +1,10 @@
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { type Devices, PORTS, type Said, type Started } from "../messages";
+import { type Device, type Devices, type Opened, PORTS, type Said, type Started } from "../messages";
 import { type Agent, STEP } from "./agent";
 import { devices, type Known, pick, start } from "./devices";
+import { LONGEST } from "./from-page";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
 import { MissingError, noDevice } from "./missing";
@@ -23,6 +24,7 @@ const device = z.string().optional().describe("Name or serial. Needed when sever
 const picture = z.boolean().optional();
 const ticket = z.string();
 const count = z.int().min(0);
+const longest = LONGEST.optional();
 const id = z.string().regex(/^(avd|device):[\w.:-]+$/, "Not a device's id");
 
 const answer = (text: string, told: object): CallToolResult => ({
@@ -50,6 +52,14 @@ steps in one call, and answers with what is on the screen. \`look\` only looks.
 
 Name the same \`device\` in each call. Others may be using those that run: take one that is off, unless the person \
 means one of them. \`adb\` is for what these tools do not do, such as permissions and logs.`;
+
+const forPages = ({ id: own, name, system, running, isReal }: Known): Device => ({
+  id: own,
+  name,
+  system,
+  running,
+  isReal,
+});
 
 /** Starting one takes long, and shows the person nothing: that is for the tool that shows it. */
 function running(one: Known): Known & { serial: string } {
@@ -83,6 +93,8 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
 
   /** The one that the person or the agent used last. */
   let current: string | undefined;
+  // A page that is opened anew would start it again.
+  screens.onShutDown = (gone) => (current = current === gone ? undefined : current);
 
   async function meant(wanted: string | undefined): Promise<Known> {
     const one = pick(await devices(), wanted);
@@ -103,24 +115,20 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
     orMissing({ devices: [] }, async (given) => {
       let news = "";
       let shown = current;
-      if ((await devices()).length === 0) throw noDevice(sdk().adb);
+      let all = await devices();
+      if (all.length === 0) throw noDevice(sdk().adb);
       if (given.device !== undefined) {
-        const one = await meant(given.device);
-        shown = one.id;
-        if (!one.running && !(await start(one.id))) news = `${one.name} is still starting. Ask again in a while.\n`;
+        const one = pick(all, given.device);
+        shown = current = one.id;
+        if (!one.running) {
+          if (!(await start(one.id))) news = `${one.name} is still starting. Ask again in a while.\n`;
+          all = await devices();
+        }
       }
-      const all = await devices();
       const lines = all.map(
         ({ name, system, serial }) => `${name} (${system})${serial ? `, running as ${serial}` : ""}`,
       );
-      const known = all.map(({ id: own, name, system, running, isReal }) => ({
-        id: own,
-        name,
-        system,
-        running,
-        isReal,
-      }));
-      const told: Devices = { devices: known, shown };
+      const told: Devices = { devices: all.map(forPages), shown };
       return answer(`${news}${lines.join("\n")}\nadb: ${sdk().adb}`, told);
     }),
   );
@@ -159,18 +167,39 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
       said(await agent.act(running(await meant(given.device)), given.steps, given.picture ?? false, mcpReq.signal)),
   );
 
+  // At once what the page would ask for one after the other: from a phone each way there and back is long.
+  server.registerTool(
+    "open",
+    {
+      description: "The devices there are, and where the page gets the screen of the one that it shows",
+      inputSchema: z.object({ id: id.optional(), longest }),
+      annotations: { readOnlyHint: true },
+      _meta: forPage,
+    },
+    orMissing({ devices: [] }, async (given: { id?: string | undefined; longest?: number | undefined }) => {
+      const all = await devices();
+      if (all.length === 0) throw noDevice(sdk().adb);
+      const wanted = given.id ?? current;
+      const one = all.find((each) => each.id === wanted) ?? all.find((each) => each.running);
+      const told: Opened = { devices: all.map(forPages), shown: one?.id };
+      if (!one?.running) return answer("", told);
+      current = one.id;
+      return answer("", { ...told, watch: await screens.ticket({ ...running(one), longest: given.longest }) });
+    }),
+  );
+
   server.registerTool(
     "watch",
     {
       description: "Where the page gets a device's screen",
-      inputSchema: z.object({ id }),
+      inputSchema: z.object({ id, longest }),
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
     async (given) => {
       const known = (await devices()).find((each) => each.id === given.id);
       if (!known?.running) throw new Error("This device does not run any more");
-      const watch = await screens.ticket(running(known));
+      const watch = await screens.ticket({ ...running(known), longest: given.longest });
       current = given.id;
       return answer("Ready", watch);
     },

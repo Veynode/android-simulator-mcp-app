@@ -13,26 +13,27 @@ export class Drawing {
   readonly #canvas: HTMLCanvasElement;
   readonly #below: HTMLCanvasElement;
   #lines: Point[][] = [];
+  /** The one that is being drawn. */
+  #line: Point[] | undefined;
 
   constructor(canvas: HTMLCanvasElement, below: HTMLCanvasElement) {
     this.#canvas = canvas;
     this.#below = below;
-    let line: Point[] | undefined;
     const add = (event: PointerEvent) => {
-      line?.push(placeOf(canvas, event));
+      this.#line?.push(placeOf(canvas, event));
       this.#draw();
     };
     canvas.addEventListener("pointerdown", (event) => {
-      if (line || event.button !== 0) return;
+      if (this.#line || event.button !== 0) return;
       canvas.setPointerCapture(event.pointerId);
-      line = [];
-      this.#lines.push(line);
+      this.#line = [];
+      this.#lines.push(this.#line);
       add(event);
     });
     canvas.addEventListener("pointermove", (event) => {
-      if (line) add(event);
+      if (this.#line) add(event);
     });
-    const end = () => (line = undefined);
+    const end = () => (this.#line = undefined);
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
   }
@@ -48,7 +49,9 @@ export class Drawing {
   }
 
   close(): void {
-    this.#canvas.hidden = true;
+    // It is as large in memory as the picture below it.
+    Object.assign(this.#canvas, { width: 0, height: 0, hidden: true });
+    this.#line = undefined;
     this.#lines = [];
   }
 
@@ -63,12 +66,13 @@ export class Drawing {
   }
 
   /** The screen with the lines on it. */
-  async picture(): Promise<Blob> {
+  async picture(isFar: boolean): Promise<Blob> {
     const { width, height } = this.#below;
     const whole = new OffscreenCanvas(width, height);
     const pen = whole.getContext("2d")!;
-    for (const layer of [this.#below, this.#canvas]) pen.drawImage(layer, 0, 0);
-    return whole.convertToBlob({ type: "image/png" });
+    for (const layer of [this.#below, this.#canvas]) pen.drawImage(layer, 0, 0, width, height);
+    // A phone would send a PNG of a photo for many seconds.
+    return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
   }
 
   #draw(): void {

@@ -116,8 +116,10 @@ const starting = new Map<string, { begun: number; whyEnded: () => string }>();
 export async function start(id: string): Promise<boolean> {
   const known = (await devices()).find((one) => one.id === id);
   if (!known) throw new Error("This emulator is not there any more");
-  if (!known.running && !starting.has(id))
-    starting.set(id, { begun: Date.now(), whyEnded: launch(id.slice("avd:".length)) });
+  const old = starting.get(id);
+  // Nobody may have waited for an earlier one to the end.
+  const isOver = old === undefined || old.whyEnded() !== "" || Date.now() - old.begun > START_MS;
+  if (!known.running && isOver) starting.set(id, { begun: Date.now(), whyEnded: launch(id.slice("avd:".length)) });
   const until = Date.now() + ANSWER_MS;
   while (Date.now() < until) {
     const { serial } = (await devices().catch(() => [])).find((one) => one.id === id) ?? {};
@@ -196,11 +198,14 @@ export function screenIn(said: string): Screen {
 
 export const rotationOf = async (serial: string): Promise<Rotation> => (await screenOf(serial)).rotation;
 
-/** Turns it, and answers whether what is open has turned too: an app may allow one way only. */
-export async function turnTo(serial: string, to: Rotation): Promise<boolean> {
+/**
+ * Turns it, and answers whether what is open has turned too: an app may allow one way only.
+ * `isWanted`: it is no use to wait for it any longer when not.
+ */
+export async function turnTo(serial: string, to: Rotation, isWanted = () => true): Promise<boolean> {
   await shell(serial, `settings put system accelerometer_rotation 0; settings put system user_rotation ${to}`);
   const until = Date.now() + TURN_MS;
-  while (Date.now() < until) {
+  while (isWanted() && Date.now() < until) {
     await sleep(100);
     if ((await rotationOf(serial)) === to) return true;
   }
