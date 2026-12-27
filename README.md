@@ -1,4 +1,4 @@
-# Android simulator
+<h1><img src="https://raw.githubusercontent.com/Veynode/android-simulator-mcp-app/main/docs/card.webp" width="100%" alt="Android simulator"></h1>
 
 [![Check](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/android-simulator-mcp-app/actions/workflows/check.yml) [![npm](https://img.shields.io/npm/v/@veynode/android-simulator-mcp-app)](https://www.npmjs.com/package/@veynode/android-simulator-mcp-app) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
