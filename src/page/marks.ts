@@ -66,13 +66,8 @@ export class Drawing {
   }
 
   /** The screen with the lines on it. */
-  async picture(isFar: boolean): Promise<Blob> {
-    const { width, height } = this.#below;
-    const whole = new OffscreenCanvas(width, height);
-    const pen = whole.getContext("2d")!;
-    for (const layer of [this.#below, this.#canvas]) pen.drawImage(layer, 0, 0, width, height);
-    // A phone would send a PNG of a photo for many seconds.
-    return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  picture(isFar: boolean): Promise<Blob> {
+    return pictureOf([this.#below, this.#canvas], isFar);
   }
 
   #draw(): void {
@@ -99,6 +94,16 @@ export class Drawing {
 
 /** So many pixels its longer side has. */
 const SMALL = 160;
+
+/** What is on them now as a file: the screen first, and what lies over it. */
+export async function pictureOf(layers: HTMLCanvasElement[], isFar: boolean): Promise<Blob> {
+  const { width, height } = layers[0]!;
+  const whole = new OffscreenCanvas(width, height);
+  const pen = whole.getContext("2d")!;
+  for (const layer of layers) pen.drawImage(layer, 0, 0, width, height);
+  // A phone would send a PNG of a photo for many seconds.
+  return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+}
 
 /** The screen as it is seen, small. */
 export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement): void {
