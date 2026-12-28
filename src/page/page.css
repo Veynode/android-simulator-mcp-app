@@ -222,7 +222,8 @@ main {
   background: #000;
 }
 
-#screen > canvas {
+#picture,
+#drawing {
   width: 100%;
   height: 100%;
   outline: none;
@@ -230,6 +231,14 @@ main {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+#picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* A finger on it would never come up again when another one takes its place. */
+  pointer-events: none;
 }
 
 #drawing {

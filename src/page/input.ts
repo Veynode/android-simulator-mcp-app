@@ -15,7 +15,7 @@ export function placeOf(canvas: HTMLElement, { clientX, clientY }: MouseEvent): 
  * begins, but what is down is still lifted. `scale`: of the page to its dp.
  */
 export function listen(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLElement,
   send: (message: FromPage) => void,
   isUsed: () => boolean,
   scale: () => number,

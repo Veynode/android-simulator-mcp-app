@@ -18,6 +18,7 @@ import { addPicture, call, connect, LateError, note, notify, putInChat, takesPic
 import { listen, placeOf } from "./input";
 import { messageOf as messageOfKey } from "./keys";
 import { describe, Drawing, drawSmall, elementAt, pictureOf } from "./marks";
+import { Painter } from "./painter";
 import { beFar, isFar, type Watching, watch } from "./screen";
 import { openMicrophone, openPlayer, type Player } from "./sound";
 import { type Actions, type Captured, now, set, type State, type Words } from "./store";
@@ -51,7 +52,9 @@ const DENSE = 2;
 
 const one = <Kind extends HTMLElement>(selector: string) => document.querySelector<Kind>(selector)!;
 const root = document.documentElement;
-const canvas = one<HTMLCanvasElement>("#screen canvas");
+/** What the person sees and touches of the simulator. */
+const canvas = one("#picture");
+const painter = new Painter(canvas);
 const box = one("#device");
 const picked = one("#picked");
 const field = one<HTMLTextAreaElement>("#screen textarea");
@@ -79,6 +82,9 @@ let longest: number | undefined;
 let asked = 0;
 let elements: { all: Element[]; app: string } = { all: [], app: "" };
 
+/** Of the picture in pixels. */
+const sizeNow = () => painter.shown ?? { width: 1, height: 1 };
+
 const send: Watching["send"] = (message) => watching?.send(message);
 const act: Actions["act"] = (deed) => send({ do: deed });
 const press: Actions["press"] = (key) => {
@@ -96,7 +102,7 @@ const device = new Device(send, (zoom, scale, seenLongest) => {
   asking = setTimeout(askAnew, ASK_MS);
 });
 const aim = new Aim<Rotation>();
-const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), canvas);
+const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), () => painter.shown);
 listen(
   canvas,
   send,
@@ -240,12 +246,12 @@ async function show(): Promise<void> {
       if (mine !== attempt) return;
       isCovered = false;
       seen = chosen.id;
-      device.show(screen, canvas);
+      device.show(screen, sizeNow());
       box.hidden = false;
       box.inert = false;
       set({ words: undefined, isSeen: true });
     };
-    watching = watch(way, canvas, {
+    watching = watch(way, painter, {
       onPicture: () => {
         const isFirst = !isSeen;
         isSeen = true;
@@ -324,7 +330,7 @@ function tryAgain(why: unknown): void {
 function hear(news: ToPage): void {
   if ("screen" in news) {
     screen = news.screen ?? screen;
-    if (now().isSeen) device.show(screen, canvas);
+    if (now().isSeen) device.show(screen, sizeNow());
   } else if ("recording" in news) {
     const { recording } = news;
     set({ recording, since: recording && isAsked ? Date.now() : undefined });
@@ -359,8 +365,9 @@ function hear(news: ToPage): void {
 
 function offer(kind: Captured["kind"], path: string): void {
   const small = document.createElement("canvas");
-  drawSmall(small, canvas);
-  const picture = kind === "screenshot" && takesPictures() ? pictureOf([canvas], isFar()) : undefined;
+  const { shown } = painter;
+  if (shown) drawSmall(small, shown);
+  const picture = shown && kind === "screenshot" && takesPictures() ? pictureOf([shown], isFar()) : undefined;
   // Whoever adds it to the chat hears of it.
   picture?.catch(() => {});
   set({ captured: { kind, path, of: nameOf(now().chosen), small: small.toDataURL(), picture } });
@@ -437,7 +444,7 @@ const actions: Actions = {
   },
   zoom: (zoom) => device.set(zoom),
   frame() {
-    device.frame(!device.framed, canvas);
+    device.frame(!device.framed, sizeNow());
     set({ framed: device.framed });
   },
   type: () => (isTyping() ? field.blur() : field.focus({ preventScroll: true })),

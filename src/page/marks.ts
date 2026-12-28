@@ -1,6 +1,7 @@
 import type { Element } from "../messages";
 import { quoted } from "../quoted";
 import { placeOf } from "./input";
+import type { Layer } from "./painter";
 
 const COLOR = "#ff453a";
 /** Of a line, to the shorter side of the screen. */
@@ -11,12 +12,12 @@ type Point = { x: number; y: number };
 /** The person draws on the screen. */
 export class Drawing {
   readonly #canvas: HTMLCanvasElement;
-  readonly #below: HTMLCanvasElement;
+  readonly #below: () => Layer | undefined;
   #lines: Point[][] = [];
   /** The one that is being drawn. */
   #line: Point[] | undefined;
 
-  constructor(canvas: HTMLCanvasElement, below: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, below: () => Layer | undefined) {
     this.#canvas = canvas;
     this.#below = below;
     const add = (event: PointerEvent) => {
@@ -43,7 +44,7 @@ export class Drawing {
   }
 
   open(): void {
-    const { width, height } = this.#below;
+    const { width, height } = this.#below() ?? this.#canvas;
     Object.assign(this.#canvas, { width, height, hidden: false });
     this.clear();
   }
@@ -67,7 +68,9 @@ export class Drawing {
 
   /** The screen with the lines on it. */
   picture(isFar: boolean): Promise<Blob> {
-    return pictureOf([this.#below, this.#canvas], isFar);
+    const { width, height } = this.#canvas;
+    const lines = { image: this.#canvas, width, height };
+    return pictureOf([this.#below() ?? lines, lines], isFar);
   }
 
   #draw(): void {
@@ -96,21 +99,21 @@ export class Drawing {
 const SMALL = 160;
 
 /** What is on them now as a file: the screen first, and what lies over it. */
-export async function pictureOf(layers: HTMLCanvasElement[], isFar: boolean): Promise<Blob> {
-  const { width, height } = layers[0]!;
+export async function pictureOf(layers: [Layer, ...Layer[]], isFar: boolean): Promise<Blob> {
+  const { width, height } = layers[0];
   const whole = new OffscreenCanvas(width, height);
   const pen = whole.getContext("2d")!;
-  for (const layer of layers) pen.drawImage(layer, 0, 0, width, height);
+  for (const { image } of layers) pen.drawImage(image, 0, 0, width, height);
   // A phone would send a PNG of a photo for many seconds.
   return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
 }
 
 /** The screen as it is seen, small. */
-export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement): void {
+export function drawSmall(small: HTMLCanvasElement, screen: Layer): void {
   const scale = SMALL / Math.max(screen.width, screen.height);
   const [width, height] = [screen.width * scale, screen.height * scale];
   Object.assign(small, { width, height });
-  small.getContext("2d")!.drawImage(screen, 0, 0, small.width, small.height);
+  small.getContext("2d")!.drawImage(screen.image, 0, 0, small.width, small.height);
 }
 
 /** The smallest of those at a place: the others are around it. */
