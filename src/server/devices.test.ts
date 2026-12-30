@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { avdsIn, connectedIn, type Known, pick, screenIn, systemIn } from "./devices";
+import { avdsIn, connectedIn, inPlaceOf, type Known, pick, screenIn, systemIn } from "./devices";
 
 test("takes the names of emulators from between the emulator's news", () => {
   expect(avdsIn("INFO    | Storing crashdata in: /tmp\nPixel_9\nMedium.Phone-36\n")).toEqual([
@@ -58,4 +58,12 @@ test("an agent means the device it names, else the only one that runs", () => {
   expect(pick([a, off], undefined)).toBe(a);
   expect(() => pick([a, b, off], undefined)).toThrow("Pixel 8 (serial-Pixel_8), Pixel 9 (serial-Pixel_9)");
   expect(() => pick([off], undefined)).toThrow("No device runs");
+});
+
+test("does not start an emulator beside one that runs, unless another is asked for", () => {
+  const one = (id: string, running: boolean, isReal = false): Known => ({ id, name: id, system: "", running, isReal });
+  const [on, off, phone] = [one("avd:a", true), one("avd:b", false), one("device:c", true, true)];
+  expect(inPlaceOf([on, off], off)).toBe(on);
+  expect(inPlaceOf([on, off], off, true)).toBeUndefined();
+  expect(inPlaceOf([phone, off], off)).toBeUndefined();
 });

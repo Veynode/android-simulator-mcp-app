@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { type Device, type Devices, type Opened, PORTS, type Said, type Started } from "../messages";
 import { type Agent, STEP } from "./agent";
-import { devices, type Known, pick, start } from "./devices";
+import { devices, inPlaceOf, type Known, pick, start } from "./devices";
 import { LONGEST } from "./from-page";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
@@ -50,8 +50,8 @@ First call \`simulator\` with a \`device\`: it starts that one and shows it to t
 those there are, and tells where \`adb\` is. Then \`act\` opens an app, a built .apk or an address, taps, types and swipes, several \
 steps in one call, and answers with what is on the screen. \`look\` only looks.
 
-Name the same \`device\` in each call. Others may be using those that run: take one that is off, unless the person \
-means one of them. \`adb\` is for what these tools do not do, such as permissions and logs.`;
+Name the same \`device\` in each call. Use the one that runs: each emulator takes much of the computer, so do not \
+start another unless the person asks for it, or the task needs another model or system. \`adb\` is for what these tools do not do, such as permissions and logs.`;
 
 const forPages = ({ id: own, name, system, running, isReal }: Known): Device => ({
   id: own,
@@ -107,8 +107,14 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
     {
       title: "Android simulator",
       description:
-        "Shows the person an Android emulator or a connected Android device beside the chat, starting it if it is off, and lists those there are. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`. It also tells where `adb` is.",
-      inputSchema: z.object({ device }),
+        "Shows the person an Android emulator or a connected Android device beside the chat, starting it if it is off, and lists those there are. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`. While an emulator runs, another is started only with `another`. It also tells where `adb` is.",
+      inputSchema: z.object({
+        device,
+        another: z
+          .boolean()
+          .optional()
+          .describe("Starts it although an emulator runs already: the person asked for it, or the task needs it"),
+      }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
@@ -118,7 +124,12 @@ export function androidServer({ screens, agent, page }: Parts): McpServer {
       let all = await devices();
       if (all.length === 0) throw noDevice(sdk().adb);
       if (given.device !== undefined) {
-        const one = pick(all, given.device);
+        let one = pick(all, given.device);
+        const runs = inPlaceOf(all, one, given.another);
+        if (runs) {
+          news = `${one.name} is off and was not started, as ${runs.name} (${runs.serial}) runs: use that one. If it has to be ${one.name}, call again with \`another: true\`.\n`;
+          one = runs;
+        }
         shown = current = one.id;
         if (!one.running) {
           if (!(await start(one.id))) news = `${one.name} is still starting. Ask again in a while.\n`;

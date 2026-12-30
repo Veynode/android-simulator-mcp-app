@@ -106,6 +106,13 @@ export function systemIn(ini: string): string {
   return `Android ${api >= 33 ? api - 20 : ({ 32: "12", 31: "12", 30: "11", 29: "10", 28: "9" }[api] ?? `API ${api}`)}`;
 }
 
+/**
+ * The emulator that runs already, where `wanted` would be started beside it unasked: each takes much of the computer.
+ * A connected phone takes none of it.
+ */
+export const inPlaceOf = (all: Known[], wanted: Known, another = false): Known | undefined =>
+  another || wanted.running ? undefined : all.find((one) => one.running && !one.isReal);
+
 /** Emulators that were started here and are not ready yet: when, and why they have ended if they did. */
 const starting = new Map<string, { begun: number; whyEnded: () => string }>();
 
