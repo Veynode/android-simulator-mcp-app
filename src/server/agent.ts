@@ -22,6 +22,10 @@ const REACH = 0.35;
 const BEGIN_MS = 300;
 const FOCUS_MS = 3000;
 const LOOK_MS = 150;
+/** Who asks gives up after a minute: a call begins no step that would not be over well before. */
+const BUDGET_MS = 45_000;
+/** From so many letters on they are pasted: a device that is busy loses or mixes up some of so many keys. */
+const PASTED_FROM = 41;
 /** A field that was tapped has its keyboard by then, if it shows one. */
 const KEYBOARD_MS = 2500;
 /** An app that has only just opened may have nothing on its screen yet. */
@@ -101,7 +105,9 @@ export class Agent {
   act(shown: Shown, steps: Step[], picture: boolean, signal?: AbortSignal): Promise<Answer> {
     // Two at once would touch the same screen, each in the middle of what the other does.
     const before = this.#last.get(shown.serial) ?? Promise.resolve();
-    const mine = before.then(() => this.#act(shown, steps, picture, signal));
+    // What is waited for here takes of the call's time too.
+    const arrived = Date.now();
+    const mine = before.then(() => this.#act(shown, steps, picture, arrived, signal));
     this.#last.set(
       shown.serial,
       mine.catch(() => {}),
@@ -110,37 +116,53 @@ export class Agent {
   }
 
   /** `signal`: who asked does not wait for it any more, and the next one may. */
-  async #act(shown: Shown, steps: Step[], picture: boolean, signal?: AbortSignal): Promise<Answer> {
+  async #act(shown: Shown, steps: Step[], picture: boolean, arrived: number, signal?: AbortSignal): Promise<Answer> {
     const { serial } = shown;
     let seen: Seen | undefined;
     let wrong = "";
+    let late = "";
+    let done = 0;
     for (const [i, step] of steps.entries()) {
       signal?.throwIfAborted();
+      if (!fitsIn(step, Date.now() - arrived)) {
+        late = outOfTime(done, steps.length);
+        break;
+      }
       try {
         // Where something is has to be known only then, and it may have moved.
         if (typeof step.tap === "string") seen ??= await see(serial);
         const room = seen ?? (step.tap || step.swipe || step.pinch ? await roomOf(serial) : undefined);
         await take(step, { serial, seen, room, hand: () => this.#hand(serial), signal });
+        done++;
+        // What was seen before the step is old, also when the wait below fails.
+        seen = undefined;
+        const next = steps[i + 1];
+        if (next && isKeys(step) && isKeys(next)) continue;
+        await rest(serial);
+        if (next && isKeys(next)) await untilKeyboard(serial);
       } catch (error) {
         signal?.throwIfAborted();
-        wrong = `Step ${i + 1} of ${steps.length} did not work, and none after it was done: ${messageOf(error)}`;
+        if (done <= i)
+          wrong = `Step ${i + 1} of ${steps.length} did not work, and none after it was done: ${messageOf(error)}`;
+        // After the last one there is nothing to stop: reading the screen says what is wrong.
+        else if (done < steps.length)
+          wrong = `${done} of ${steps.length} steps were done, and none after them: ${messageOf(error)}`;
         break;
       }
-      const next = steps[i + 1];
-      if (next && isKeys(step) && isKeys(next)) continue;
-      await rest(serial);
-      if (next && isKeys(next)) await untilKeyboard(serial);
-      seen = undefined;
     }
     signal?.throwIfAborted();
     try {
       seen ??= await see(serial);
     } catch (error) {
-      const why = [wrong, messageOf(error)].filter(Boolean).join("\n\n");
+      const unread =
+        !wrong && done > 0
+          ? `${done} of ${steps.length} steps were done, but the screen could not be read. Look again before repeating any: ${messageOf(error)}`
+          : messageOf(error);
+      const why = [wrong, late, unread].filter(Boolean).join("\n\n");
       return { text: why, failed: wrong !== "" || !picture, ...(picture && { picture: await pictureOf(serial) }) };
     }
     return {
-      text: [wrong, describeScreen(shown, seen)].filter(Boolean).join("\n\n"),
+      text: [wrong, late, describeScreen(shown, seen)].filter(Boolean).join("\n\n"),
       failed: wrong !== "",
       ...(picture && { picture: await pictureOf(serial, seen.size) }),
     };
@@ -160,7 +182,7 @@ export class Agent {
       const hand = started.then((way) => ({
         say: (message: Buffer) => way.say(message),
         close: () => way.close(),
-        typing: new Typing((message) => way.say(message), onDevice(serial)),
+        typing: new Typing((message) => way.say(message), onDevice(serial), undefined, PASTED_FROM),
       }));
       const mine: { hand: Promise<Hand>; idle?: Timer } = { hand };
       const forget = () => this.#hands.get(serial) === mine && this.#hands.delete(serial);
@@ -182,6 +204,14 @@ export class Agent {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isKeys = ({ type, key }: Step) => type !== undefined || key !== undefined;
+
+/** Whether a step may still be begun, so long after the call arrived. */
+export const fitsIn = ({ wait = 0 }: Step, spent: number): boolean => spent + wait * 1000 < BUDGET_MS;
+
+const outOfTime = (done: number, of: number) =>
+  done === 0
+    ? `None of the ${of} steps was done: there was no time left in this call. Call again.`
+    : `Steps 1 to ${done} of ${of} were done. A call has about ${BUDGET_MS / 1000} seconds: call again with the steps from ${done + 1} on.`;
 
 /** Until what was begun is there: the same window has the focus twice. Reading the screen waits for the rest. */
 async function rest(serial: string): Promise<void> {

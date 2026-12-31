@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { avdsIn, connectedIn, inPlaceOf, type Known, pick, screenIn, systemIn } from "./devices";
+import { avdsIn, connectedIn, inPlaceOf, isOnItsWay, type Known, pick, screenIn, systemIn } from "./devices";
 
 test("takes the names of emulators from between the emulator's news", () => {
   expect(avdsIn("INFO    | Storing crashdata in: /tmp\nPixel_9\nMedium.Phone-36\n")).toEqual([
@@ -66,4 +66,14 @@ test("does not start an emulator beside one that runs, unless another is asked f
   expect(inPlaceOf([on, off], off)).toBe(on);
   expect(inPlaceOf([on, off], off, true)).toBeUndefined();
   expect(inPlaceOf([phone, off], off)).toBeUndefined();
+  // Not the one that another chat is at, while there is one that none is at.
+  const free = one("avd:d", true);
+  expect(inPlaceOf([on, free, off], off, false, (id) => id === on.id)).toBe(free);
+  expect(inPlaceOf([on, off], off, false, () => true)).toBe(on);
+});
+
+test("waits only for an emulator that was started and has neither ended nor taken too long", () => {
+  expect(isOnItsWay("", 60_000)).toBe(true);
+  expect(isOnItsWay("The emulator ended before it was ready", 60_000)).toBe(false);
+  expect(isOnItsWay("", 600_000)).toBe(false);
 });

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Typing } from "./typing";
 
 /** `said`: what the device was told, and when. Its app reads what is pasted after 50 ms. */
-function trial(leavesLetters: boolean) {
+function trial(leavesLetters: boolean, pastedFrom?: number) {
   let time = 0;
   const sleep = (ms: number) => {
     time += ms;
@@ -20,7 +20,7 @@ function trial(leavesLetters: boolean) {
     leavesLetters: () => Promise.resolve(leavesLetters),
     untilRead: (at: number) => sleep(Math.max(0, at + 50 - time)),
   };
-  return { typing: new Typing(say, device, { now: () => time, sleep }), said };
+  return { typing: new Typing(say, device, { now: () => time, sleep }, pastedFrom), said };
 }
 
 test("keeps letters, keys and what is pasted so far apart that none overtakes another", async () => {
@@ -48,4 +48,11 @@ test("pastes letters where the keyboard would make Chinese of them, and together
     [200, "delete"],
     [500, "paste s"],
   ]);
+});
+
+test("pastes a long text whole, which keys could garble, and types a short one", async () => {
+  const { typing, said } = trial(true, 5);
+  await typing.write("abcd");
+  await typing.write("hello there\n");
+  expect(said.map(([, what]) => what)).toEqual(["type abcd", "paste hello there", "return"]);
 });

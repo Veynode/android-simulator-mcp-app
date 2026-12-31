@@ -108,13 +108,28 @@ export function systemIn(ini: string): string {
 
 /**
  * The emulator that runs already, where `wanted` would be started beside it unasked: each takes much of the computer.
- * A connected phone takes none of it.
+ * One that another chat uses only where all are. A connected phone takes none of the computer.
  */
-export const inPlaceOf = (all: Known[], wanted: Known, another = false): Known | undefined =>
-  another || wanted.running ? undefined : all.find((one) => one.running && !one.isReal);
+export function inPlaceOf(
+  all: Known[],
+  wanted: Known,
+  another = false,
+  isUsed: (id: string) => boolean = () => false,
+): Known | undefined {
+  if (another || wanted.running) return undefined;
+  const running = all.filter((one) => one.running && !one.isReal);
+  return running.find((one) => !isUsed(one.id)) ?? running[0];
+}
 
 /** Emulators that were started here and are not ready yet: when, and why they have ended if they did. */
 const starting = new Map<string, { begun: number; whyEnded: () => string }>();
+/** Whether an emulator that was begun so long ago is still on its way. */
+export const isOnItsWay = (whyEnded: string, age: number): boolean => whyEnded === "" && age <= START_MS;
+/** It was started here, and is not ready yet. Nobody may have asked about it since it ended. */
+export function isStarting(id: string): boolean {
+  const one = starting.get(id);
+  return one !== undefined && isOnItsWay(one.whyEnded(), Date.now() - one.begun);
+}
 
 /**
  * Starts an emulator without a window of its own, and answers whether it can be used now. That may take minutes, and
@@ -123,10 +138,9 @@ const starting = new Map<string, { begun: number; whyEnded: () => string }>();
 export async function start(id: string): Promise<boolean> {
   const known = (await devices()).find((one) => one.id === id);
   if (!known) throw new Error("This emulator is not there any more");
-  const old = starting.get(id);
   // Nobody may have waited for an earlier one to the end.
-  const isOver = old === undefined || old.whyEnded() !== "" || Date.now() - old.begun > START_MS;
-  if (!known.running && isOver) starting.set(id, { begun: Date.now(), whyEnded: launch(id.slice("avd:".length)) });
+  if (!known.running && !isStarting(id))
+    starting.set(id, { begun: Date.now(), whyEnded: launch(id.slice("avd:".length)) });
   const until = Date.now() + ANSWER_MS;
   while (Date.now() < until) {
     const { serial } = (await devices().catch(() => [])).find((one) => one.id === id) ?? {};

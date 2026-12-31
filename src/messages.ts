@@ -6,8 +6,8 @@ export type Device = { id: string; name: string; system: string; running: boolea
 export type Devices = { devices: Device[]; shown?: string | undefined; missing?: Missing | undefined };
 /** What this computer has not, without which nothing can be shown. `ask`: what the person can have the agent do. */
 export type Missing = { what: string; ask?: string | undefined };
-/** What the tool `open` answers. `watch`: only when the one that is shown runs. */
-export type Opened = Devices & { watch?: Watch | undefined };
+/** What the tool `open` answers. `watch`: only when the one that is shown runs. `isStarting`: it is on its way. */
+export type Opened = Devices & { watch?: Watch | undefined; isStarting?: boolean | undefined };
 /**
  * What the tools `open` and `watch` answer: where the screen comes from. The ticket is good for one page, and only for a short
  * time: at the address, or else for the tools `hear` and `say`.

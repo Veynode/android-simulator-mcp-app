@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { Element } from "../messages";
-import { Agent, describeScreen, middleOf, type Seen } from "./agent";
+import { Agent, describeScreen, fitsIn, middleOf, type Seen } from "./agent";
 
 const element = (label: string, more: Partial<Element> = {}): Element => ({
   kind: "TextView",
@@ -46,4 +46,11 @@ test("goes no further when nobody waits for it any more", async () => {
   const acting = new Agent().act(shown, [{ wait: 30 }, { press: "home" }], false, gone.signal);
   setImmediate(() => gone.abort());
   expect(await acting.catch((error: Error) => error.name)).toBe("AbortError");
+});
+
+test("begins no step that would not be over while who asked still waits", () => {
+  expect(fitsIn({ press: "home" }, 44_000)).toBe(true);
+  expect(fitsIn({ press: "home" }, 45_000)).toBe(false);
+  expect(fitsIn({ wait: 30 }, 10_000)).toBe(true);
+  expect(fitsIn({ wait: 30 }, 20_000)).toBe(false);
 });

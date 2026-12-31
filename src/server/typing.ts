@@ -32,6 +32,7 @@ export class Typing {
   readonly #say: (message: Buffer) => void;
   readonly #device: Device;
   readonly #clock: Clock;
+  readonly #pastedFrom: number;
   #line: Promise<void> | undefined;
   #last: Kind = "letters";
   #at = -Infinity;
@@ -39,7 +40,14 @@ export class Typing {
   #next: { text: string; done: Promise<void> } | undefined;
   #known: { leaves: Promise<boolean>; at: number } | undefined;
 
-  constructor(say: (message: Buffer) => void, device: Device, clock: Clock = { now: () => performance.now(), sleep }) {
+  /** `pastedFrom`: so many letters or more are pasted, and do not go as keys. */
+  constructor(
+    say: (message: Buffer) => void,
+    device: Device,
+    clock: Clock = { now: () => performance.now(), sleep },
+    pastedFrom = Infinity,
+  ) {
+    this.#pastedFrom = pastedFrom;
     this.#say = say;
     this.#device = device;
     this.#clock = clock;
@@ -78,7 +86,7 @@ export class Typing {
     for (const part of parts ?? []) {
       const code = KEY[part];
       if (code !== undefined) await this.#send("key", control.press(code));
-      else if (control.hasKeys(part) && (await this.#leavesLetters()))
+      else if (part.length < this.#pastedFrom && control.hasKeys(part) && (await this.#leavesLetters()))
         await this.#send("letters", control.letters(part));
       else await this.#send("paste", [control.paste(part)]);
     }

@@ -19,6 +19,7 @@ import {
   addPicture,
   call,
   connect,
+  keep,
   LateError,
   note,
   notify,
@@ -26,6 +27,7 @@ import {
   takesFilms,
   takesPictures,
 } from "./host";
+import { Own } from "./own";
 import { listen, placeOf } from "./input";
 import { messageOf as messageOfKey } from "./keys";
 import { describe, Drawing, drawSmall, elementAt, pictureOf } from "./marks";
@@ -84,6 +86,7 @@ let tries = 1;
 let triedAt = -Infinity;
 /** Only when the person wants to see it: not one that was shut down, because its page is scrolled into sight. */
 let mayStart = true;
+const own = new Own(keep);
 /** While something of the screen is being chosen, one question after the other. */
 let looking: ReturnType<typeof setTimeout> | undefined;
 let isAsking = false;
@@ -97,7 +100,11 @@ let elements: { all: Element[]; app: string } = { all: [], app: "" };
 const sizeNow = () => painter.shown ?? { width: 1, height: 1 };
 
 const send: Watching["send"] = (message) => watching?.send(message);
-const act: Actions["act"] = (deed) => send({ do: deed });
+const act: Actions["act"] = (deed) => {
+  // The last picture stays until the emulator has ended, which can take long.
+  if (deed === "shut-down" && watching) toast.info("Shutting down…");
+  send({ do: deed });
+};
 const press: Actions["press"] = (key) => {
   send({ key: "down", code: KEY[key] });
   send({ key: "up", code: KEY[key] });
@@ -229,18 +236,22 @@ async function show(): Promise<void> {
   }
   wait("Connecting…");
   try {
-    const told = await call<Opened>("open", { id: now().chosen?.id, longest: (asked = needed()) });
+    const told = await call<Opened>("open", { id: now().chosen?.id ?? own.id, longest: (asked = needed()) });
     if (mine !== attempt) return;
     const { devices } = told;
     const chosen = devices.find(({ id }) => id === told.shown);
     set({ devices, chosen });
+    if (chosen) own.show(chosen.id);
     if (told.missing) return sayMissing(told.missing);
     if (!chosen) {
       const text = "Choose one, and it is started.";
-      return say({ kind: "off", title: "No Android emulator is running", text, action: "Look again" });
+      const isGone = devices.some((known) => known.running);
+      const title = isGone ? "This tab's device is not there any more" : "No Android emulator is running";
+      return say({ kind: "off", title, text, action: "Look again" });
     }
     if (!chosen.running) {
-      if (!mayStart) return say({ kind: "off", title: "The emulator was shut down", action: "Start again" });
+      if (!mayStart && !told.isStarting)
+        return say({ kind: "off", title: "The emulator was shut down", action: "Start again" });
       wait(`Starting ${chosen.name}…`);
       while (!(await call<Started>("start", { id: chosen.id }, START_MS)).isReady) if (mine !== attempt) return;
       if (mine !== attempt) return;
@@ -427,6 +438,7 @@ const actions: Actions = {
   shortcut,
   choose(known) {
     const { chosen, isConnected } = now();
+    own.choose(known.id);
     if (known.id === chosen?.id && isConnected) return;
     set({ chosen: known });
     mayStart = true;
@@ -627,6 +639,19 @@ const ready = connect({
     }
   },
   onAllowed: ({ microphone }) => set({ canSpeak: microphone !== undefined }),
+  onKept: (state) => {
+    own.restore(state);
+    // It may be off by now, and opening a tab anew is no reason to start one more.
+    if (own.id !== undefined) mayStart = false;
+  },
+  onResult: (result) => {
+    if (!own.brought(result) || now().chosen?.id === own.id) return;
+    // A host says it again at each reload, when that one may long be off: only one that is on its way is waited for.
+    mayStart = false;
+    set({ chosen: undefined });
+    // One that is out of sight for long connects only once it is seen.
+    if (!isAway) void show();
+  },
   onEnd: stop,
 });
 // Not once it is seen: a browser may say so only seconds later.
